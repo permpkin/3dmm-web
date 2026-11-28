@@ -334,7 +334,7 @@ export class StudioView extends View {
     const e = rawEvent.src || rawEvent;
     appState.setLastViewPoint(viewPixelPos(rawEvent));
     if (appState.textboxAttachment) { // AttachToMouse: the box's TL follows the cursor (hidden), bounds-clamped
-      const [px, py] = appState.lastViewPoint, textbox = appState.textboxAttachment.tb;
+      const [px, py] = appState.lastViewPoint, textbox = appState.textboxAttachment.textbox;
       const w = textbox.r - textbox.l, h = textbox.b - textbox.t;
       textbox.l = Math.max(0, Math.min(px, 544 - w)); textbox.t = Math.max(0, Math.min(py, 306 - h));
       textbox.r = textbox.l + w; textbox.b = textbox.t + h;

@@ -768,6 +768,7 @@ export class ActionBrowser extends EaselView {
     if (!a) return; // needs a selected actor
     appState.setSelectedChildId(movieEdits.childIdOf(a)); textboxEdits.setSelectedTextbox(-1); textboxEdits.setFocusedTextbox(-1); studioHost.syncRollCall();
     const template = a.template;
+    if (!template?.chunkyFile) return; // runtime TDT templates (3D text) have no file — and no actions to browse
     const actions = template.chunkyFile.kidsOf('TMPL', template.cno, 'ACTN').map((k) => ({ anid: k.chid, name: template.chunkyFile.get('ACTN', k.cno).name || `action ${k.chid}` }));
     if (!actions.length) return;
     modalSlot.open(new ActionBrowser(a, actions));

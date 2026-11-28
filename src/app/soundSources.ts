@@ -86,8 +86,9 @@ class SoundSources {
   /** Wav bytes -> AudioBuffer — tries the MS-ADPCM decoder first, then the
    *  browser's standard decoder. */
   wavToBuffer = async (wd) => {
-    const pcm = decodeWavAdpcm(wd);
-    if (pcm) {
+    let pcm = null;
+    try { pcm = decodeWavAdpcm(wd); } catch { /* malformed adpcm -> browser decoder */ }
+    if (pcm?.frames) { // 0-frame decode would make createBuffer throw
       const b = appState.soundQueue.ctx.createBuffer(pcm.channels, pcm.frames, pcm.rate);
       pcm.out.forEach((ch, i) => b.copyToChannel(ch, i));
       return b;

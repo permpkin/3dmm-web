@@ -28,7 +28,7 @@ class PlaybackLoop {
     // Textbox editor overlay: the border-selected box gets the frame/anchors;
     // the interior-focused box shows its text selection + caret — the two can
     // be different boxes, since interior clicks never move the border selection.
-    const chromeTb = !playing && (textboxAttachment?.tb || textboxEdits.selectedTextbox());
+    const chromeTb = !playing && (textboxAttachment?.textbox || textboxEdits.selectedTextbox());
     const editTb = !playing && !textboxAttachment && textboxEdits.TEXTBOX_TOOLS[appState.editorTools.tool] && textboxEdits.focusedTextbox(); // caret/selection only draw in text mode (the original's _fTextMode)
     const selKey = textboxSelection ? `${textboxSelection.anchor}:${textboxSelection.other}` : null;
     if (selKey !== this._selKey) { this._selKey = selKey; this._caretT0 = performance.now(); } // blink restarts whenever the caret/selection moves

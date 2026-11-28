@@ -31,6 +31,15 @@ test('decodeWavAdpcm decodes a real 3DMM WAVE chunk', () => {
   assert.ok(res.out[0].every((v) => v >= -1 && v <= 1));
 });
 
+test('decodeWavAdpcm accepts an ArrayBuffer (recorded sounds persist blob.arrayBuffer())', () => {
+  const chunkyFile = movieFile();
+  const wave = chunkyFile.ofType('WAVE').next().value;
+  const d = chunkyFile.data('WAVE', wave.cno);
+  const res = decodeWavAdpcm(d.slice().buffer); // ArrayBuffer input must not throw on d.buffer
+  assert.ok(res);
+  assert.equal(res.frames, decodeWavAdpcm(d).frames);
+});
+
 test('parseMids handles varint deltas, running status and meta events', () => {
   // dt=0 note-on(90 40 7f), dt=5 running status(40 00), dt=0 program(c0 03), meta EOT
   const d = new Uint8Array([0x00, 0x90, 0x40, 0x7f, 0x05, 0x40, 0x00, 0x00, 0xc0, 0x03, 0x00, 0xff, 0x2f, 0x00]);

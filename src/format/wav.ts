@@ -10,6 +10,7 @@ const ID = (s) => (s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCod
  * Returns { rate, channels, frames, out: Float32Array[] } or null if not ADPCM.
  */
 export function decodeWavAdpcm(d) {
+  if (!(d instanceof Uint8Array)) d = new Uint8Array(d); // recorded/persisted bytes arrive as ArrayBuffer (blob.arrayBuffer())
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
   if (d.length < 20 || dv.getUint32(0) !== ID('RIFF') || dv.getUint32(8) !== ID('WAVE')) return null;
   let fmt = null, dataOff = 0, dataCb = 0;
