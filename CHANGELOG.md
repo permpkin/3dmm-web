@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.17 — 2026-11-28
+
+- Fixed bulk addon drops doing nothing — a dropped zip of mods (e.g. 16
+  .vxp files) imported as a single addon whose items were the archives
+  themselves, all skipped as unrecognized files. Bulk drops now unpack
+  per-archive into individual addon rows, nested archives recurse, and
+  re-dropping the same file dedupes instead of stacking rows
+- Expanded addon rows now show a `files:` list of the pack's contents,
+  and the status line caps long ignored-file lists instead of overflowing
+
 ## 0.2.16 — 2026-11-28
 
 Addon management + portable movies:
