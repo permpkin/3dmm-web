@@ -8,6 +8,11 @@ https://3d-movie-maker.sentry.io/issues/?project=3dmm-web&query=is%3Aunresolved
 event volume. Verified root causes are marked; everything else cites the
 observed stack.
 
+**Status (2026-11-28): all clusters implemented** — commits `d606e9e` (G/H/C),
+`910dd71` (A), `991b8a1` (D/E/F/B/I). Resolve the issues in Sentry after
+the next release ships; new events on `0.2.14` will legitimately recur until
+then.
+
 | # | Cluster | Issues | Events | Users |
 |---|---------|--------|--------|-------|
 | A | Addon import fetch/validation | M, N, R, P | 59 | ~7 |
