@@ -455,54 +455,80 @@ class ExpansionPacks {
     return addon;
   };
 
-  /** Import dropped/picked File objects — a lone .vxp/.zip unzips like a
-   *  URL archive, one other file becomes a 'file' addon, and a folder or
-   *  multi-file drop becomes a 'pack' that keeps each file's relative path
-   *  as its base. Payloads persist in IDB (`local:` spec) so the addon
-   *  re-applies on boot like a stored URL one. Files carry `_rel` (the
-   *  drop's directory path, set by the options easel) when available. */
+  /** Import dropped/picked File objects — every archive (.vxp/.zip) lands as
+   *  its own addon row: a dropped zip full of mods unpacks one addon per
+   *  nested archive (recursively), while loose files share a single pack (a
+   *  lone file becomes a 'file' addon). Payloads persist in IDB (`local:`
+   *  spec) so the addons re-apply on boot like stored URL ones. Files carry
+   *  `_rel` (the drop's directory path, set by the options easel) when
+   *  available. Returns the addons added. */
   importFiles = async (files, progress?) => {
     const rel = (f) => (f.webkitRelativePath || f._rel || f.name).replace(/\\/g, '/');
     const picked = files.filter((f) => !/(^|\/)(__MACOSX|\.|desktop\.ini$|thumbs\.db$)/i.test(rel(f))); // macOS/Windows drop cruft
     if (!picked.length) throw new AddonImportError('empty', localizer.translate('addon.errEmpty'));
-    const one = picked.length === 1 ? picked[0] : null;
-    if (one && /\.(vxp|zip)$/i.test(one.name)) {
+    const addons = [], loose = [], archives = [];
+    for (const f of picked) (/\.(vxp|zip)$/i.test(f.name) ? archives : loose).push(f);
+    const steps = archives.length + (loose.length ? 1 : 0);
+    let step = 0;
+    const frac = (f) => progress?.((step + f) / steps);
+    // an archive's nested .vxp/.zip entries each become their own addon;
+    // the rest share one 'vxp' addon under the archive's name
+    const unpack = async (name, file, entries) => {
+      const nested = [], items = [];
+      for (const [p, b] of entries) {
+        if (p.endsWith('/')) continue;
+        if (/\.(vxp|zip)$/i.test(p)) nested.push([p, b]);
+        else items.push({ base: p.split('/').pop(), bytes: b });
+      }
+      for (const [p, b] of nested) {
+        try { await unpack(p.split('/').pop().replace(/\.[^.]+$/, ''), p.split('/').pop(), Object.entries(unzipSync(b))); }
+        catch { items.push({ base: p.split('/').pop(), bytes: b }); } // unreadable nested archive -> lands in the parent's skipped list
+      }
+      if (items.length) addons.push(await this._importLocal(name, 'vxp', file, items, frac));
+    };
+    for (const f of archives) {
       let unz;
-      try { unz = unzipSync(new Uint8Array(await one.arrayBuffer())); }
-      catch { throw new AddonImportError('notZip', localizer.translate('addon.errZip')); }
-      const items = Object.entries(unz).map(([path, b]) => ({ base: decodeURIComponent(path.split('/').pop()), bytes: b }));
-      return this._importLocal(one.name.replace(/\.[^.]+$/, ''), 'vxp', one.name, items, progress);
+      try { unz = unzipSync(new Uint8Array(await f.arrayBuffer())); }
+      catch { // the sole drop being unreadable stays a hard error; alongside others it's a skipped loose item
+        if (picked.length === 1) throw new AddonImportError('notZip', localizer.translate('addon.errZip'));
+        loose.push(f); continue;
+      }
+      await unpack(f.name.replace(/\.[^.]+$/, ''), f.name, Object.entries(unz));
+      step++;
     }
-    const items = [];
-    for (const [i, f] of picked.entries()) {
-      items.push({ base: rel(f), bytes: new Uint8Array(await f.arrayBuffer()) });
-      progress?.(0.8 * (i + 1) / picked.length);
+    if (loose.length) {
+      const items = [];
+      for (const [i, f] of loose.entries()) {
+        items.push({ base: rel(f), bytes: new Uint8Array(await f.arrayBuffer()) });
+        frac(0.8 * (i + 1) / loose.length);
+      }
+      // name after the shared top folder, else the lone file, else a count
+      const roots = loose.map((f) => rel(f).split('/')[0]);
+      const common = roots.length > 1 && roots.every((r) => r === roots[0]) ? roots[0] : null;
+      const name = loose.length === 1 ? loose[0].name.replace(/\.[^.]+$/, '') : common || `${loose.length} files`;
+      addons.push(await this._importLocal(name, loose.length === 1 ? 'file' : 'pack', loose.length === 1 ? loose[0].name : common || name, items, frac));
     }
-    // name after the shared top folder, else the lone file, else a count
-    const roots = picked.map((f) => rel(f).split('/')[0]);
-    const common = roots.length > 1 && roots.every((r) => r === roots[0]) ? roots[0] : null;
-    const name = one ? one.name.replace(/\.[^.]+$/, '') : common || `${picked.length} files`;
-    return this._importLocal(name, one ? 'file' : 'pack', one ? one.name : common || name, items, progress);
+    if (!addons.length) throw new AddonImportError('empty', localizer.translate('addon.errEmpty'));
+    return addons;
   };
 
-  /** Import a pack folder from a movie zip bundle — dedupes on the `file`
-   *  marker (zip name : folder, plus size) so reopening the same bundle
-   *  doesn't stack duplicates; a matching disabled addon just re-enables. */
-  importBundle = async (name, file, items) => {
-    const bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
-    const dup = this.addons.find((a) => a.file === file && a.bytes === bytes);
-    if (dup) { if (!dup.enabled) await this.setEnabled(dup, true); return dup; }
-    return this._importLocal(name, 'pack', file, items);
-  };
+  /** Import a pack folder from a movie zip bundle — the `file` marker
+   *  (zip name : folder) lets _importLocal dedupe re-opens. */
+  importBundle = async (name, file, items) => this._importLocal(name, 'pack', file, items);
 
   /** Register a local-payload addon — items persist in IDB under the
    *  `local:<id>` spec so boot/enable resolve through _fetchItems like a
-   *  stored URL addon. Shared by importFiles' archive/folder paths. */
+   *  stored URL addon. Shared by importFiles' archive/folder paths. A drop
+   *  whose `file` marker + total size matches an installed addon dedupes —
+   *  it re-enables rather than stacking a second copy. */
   _importLocal = async (name, type, file, items, progress?) => {
+    const bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
+    const dup = this.addons.find((a) => a.file === file && a.bytes === bytes);
+    if (dup) { if (!dup.enabled) await this.setEnabled(dup, true); return dup; }
     const id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const addon: any = { type, spec: `local:${id}`, name, file, enabled: true, source: 'stored', failed: false };
     addon.items = items;
-    addon.bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
+    addon.bytes = bytes;
     await addonFiles.put(id, items);
     this._apply(addon, (f) => progress?.(0.8 + f * 0.2));
     this.addons.push(addon);

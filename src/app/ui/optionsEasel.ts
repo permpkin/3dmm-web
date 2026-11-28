@@ -284,7 +284,7 @@ const addonSpecFile = (spec) =>
   decodeURIComponent((spec.split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop()) || spec);
 
 /** Extra height an expanded addon row's detail block adds under the row. */
-const DETAIL_H = 44;
+const DETAIL_H = 56;
 
 /** Clipped scrolling group — children live on `content` (translated by
  *  -scrollY); painting and hit-testing are bounded to the list rect, wheel
@@ -440,6 +440,12 @@ class AddonRow extends OptRow {
     ctx.fillText(a.desc || localizer.translate('addon.noDesc'), nx, ROW_H + 22, dw);
     ctx.fillStyle = '#9fc4ff'; ctx.font = `9px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
     ctx.fillText(this._useText, nx, ROW_H + 35, dw);
+    // file list — basenames only, capped (the row shows what's inside the pack)
+    const files = (a.items || []).filter(Boolean).map((it) => it.base.split('/').pop());
+    if (files.length) {
+      ctx.fillStyle = '#6f6f78';
+      ctx.fillText(localizer.translate('addon.files', { files: files.slice(0, 4).join(', ') + (files.length > 4 ? ` (+${files.length - 4})` : '') }), nx, ROW_H + 47, dw);
+    }
   }
 }
 
@@ -699,11 +705,12 @@ export class OptionsEasel extends EaselView {
   /** Status line under the import form — red by default, blue progress. */
   _setStatus = (t, color = '#e8a0a0') => { this._status.text = t; this._status.color = color; this._status.dirty(); this._layoutAddons(); };
 
-  /** Shared import runner — `job(progress)` resolves the applied addon
-   *  (URL spec or dropped files). The url field and import button disable
-   *  while it runs; the status line reports progress then the outcome
-   *  (including skipped files like .cfg descriptors). AddonImportErrors are
-   *  expected user failures — telemetry.track, not telemetry.error. */
+  /** Shared import runner — `job(progress)` resolves the applied addon(s)
+   *  (URL spec yields one, dropped files can yield several). The url field
+   *  and import button disable while it runs; the status line reports
+   *  progress then the outcome (including skipped files like .cfg
+   *  descriptors). AddonImportErrors are expected user failures —
+   *  telemetry.track, not telemetry.error. */
   _runImport = async (job) => {
     if (this._importing) return;
     this._importing = true;
@@ -711,12 +718,17 @@ export class OptionsEasel extends EaselView {
     this._importBtn.enabled = false; this._importBtn.dirty();
     this._setStatus(localizer.translate('addon.importing'), '#9fc4ff');
     try {
-      const addon = await job((f) => this._setStatus(localizer.translate('addon.importingPct', { pct: Math.round(f * 100) }), '#9fc4ff'));
-      telemetry.track('addon_import', { type: addon.type });
-      toastHost.show(localizer.translate('addon.imported', { name: addon.name }));
+      const res = await job((f) => this._setStatus(localizer.translate('addon.importingPct', { pct: Math.round(f * 100) }), '#9fc4ff'));
+      const addons = Array.isArray(res) ? res : [res];
+      telemetry.track('addon_import', { type: addons[0]?.type, count: addons.length });
+      toastHost.show(localizer.translate(addons.length > 1 ? 'addon.importedMany' : 'addon.imported', { name: addons[0].name, n: addons.length }));
       this._url.value = ''; this._url.caret = this._url.anchor = 0;
-      const skip = addon.skipped?.length ? ' — ' + localizer.translate('addon.ignored', { files: addon.skipped.join(', ') }) : '';
-      this._setStatus(localizer.translate('addon.importedFiles', { name: addon.name, files: addon.loaded ?? addon.items.filter(Boolean).length }) + skip, '#8f8f96');
+      const loaded = addons.reduce((n, a) => n + (a.loaded ?? a.items.filter(Boolean).length), 0);
+      const skipped = addons.flatMap((a) => a.skipped || []); // capped — a bulk drop's ignored list used to overflow the status line
+      const skip = skipped.length ? ' — ' + localizer.translate('addon.ignored', { files: skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` (+${skipped.length - 3})` : '') }) : '';
+      this._setStatus(addons.length > 1
+        ? localizer.translate('addon.importedAddons', { n: addons.length, files: loaded }) + skip
+        : localizer.translate('addon.importedFiles', { name: addons[0].name, files: loaded }) + skip, '#8f8f96');
       this._syncAddons();
     } catch (e) {
       this._setStatus(String(e.message || e));
