@@ -117,13 +117,6 @@ removes catalog entries). Imported addons persist in localStorage
 walks the open movie's scenes/actor/roll-call tags — disable/remove is
 gated on it returning [].
 
-## Docs
-
-`docs/interface-overhaul.md` (plan + locked decisions) ·
-`docs/ui-framework.md` (canvas view/element API — read before UI work) ·
-`docs/format-notes.md` (CHN2/chunky primer) · `docs/asset-packs.md`
-(`?packs=` manifest + merge rules).
-
 ## Gotchas
 
 - `pop()` does NOT call `onExit` — callers that remove a view directly must

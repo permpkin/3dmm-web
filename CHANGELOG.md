@@ -20,8 +20,7 @@ Addon management + portable movies:
 
 ## 0.2.15 — 2026-11-28
 
-Sentry triage pass — fixes for every unresolved production issue
-(see `docs/sentry-triage.md` for the full plan):
+Sentry triage pass — fixes for every unresolved production issue:
 
 - Fixed a crash when moving a newly created textbox — the attachment record
   was read as `.tb` instead of `.textbox` in the studio pointer handler and

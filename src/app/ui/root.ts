@@ -63,7 +63,7 @@ export class UiRoot extends Element {
   _rebuild() {
     this.children = [...this.leavingUnder, ...this.stack, ...this.leaving, this.tips, this.toast];
     // publish the stack into useUiState — view transitions / "is a dialog open"
-    // (stackDepth > 1) become plain store selectors (see docs/uiRoot-framework.md)
+    // (stackDepth > 1) become plain store selectors
     const u = useUiState.getState();
     if (u.topView !== this.topView || u.stackDepth !== this.stack.length)
       useUiState.setState({ topView: this.topView, stackDepth: this.stack.length });
