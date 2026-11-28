@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.16 — 2026-11-28
+
+Addon management + portable movies:
+
+- Drag-and-drop addon import — drop files or a folder onto the settings
+  easel to install them: a lone .vxp/.zip unzips like a URL archive, one
+  file becomes a file addon, and folders/multi-file drops become packs
+  that keep their relative paths. Dropped payloads persist in IndexedDB
+  so they re-apply on boot, and the addons panel lights a drop target
+  while dragging
+- Zip movie bundles — saving with enabled addons writes a .zip containing
+  the .3mm plus each addon's files under `addons/<name>/`, and opening a
+  .zip (file picker or URL) scans it for the movie + addons, installs the
+  packs, then opens the movie. Reopening the same bundle dedupes instead
+  of stacking addons
+- Removed Google Analytics — `track()` is Sentry-breadcrumb only; the
+  `VITE_GA_MEASUREMENT_ID` env var is gone from code, env files, and docs
+
 ## 0.2.15 — 2026-11-28
 
 Sentry triage pass — fixes for every unresolved production issue
