@@ -51,6 +51,14 @@ class VxpCache {
 }
 const vxpCache = new VxpCache();
 
+/** Expected, user-facing addon fetch/parse failure — `reason` buckets it for
+ *  telemetry ('network'|'http'|'notZip'|'badManifest') and `message` is the
+ *  localized status line. Callers surface the message; it is NOT a bug. */
+export class AddonImportError extends Error {
+  reason: string;
+  constructor(reason, msg) { super(msg); this.name = 'AddonImportError'; this.reason = reason; }
+}
+
 /** localStorage registry for imported addons — [{type, spec, name, enabled}]. */
 const ADDON_KEY = 'mmsaddons';
 
@@ -158,6 +166,17 @@ class ExpansionPacks {
   }
 
   // --- fetching --------------------------------------------------------------
+  /** fetch() with network rejections and bad statuses folded into
+   *  AddonImportError — dead hosts, CORS blocks, and HTTP error pages are
+   *  expected outcomes of user-supplied URLs, not bugs. */
+  _fetch = async (url) => {
+    let r;
+    try { r = await fetch(url); }
+    catch { throw new AddonImportError('network', localizer.translate('addon.errNetwork')); }
+    if (!r.ok) throw new AddonImportError('http', localizer.translate('addon.errHttp', { status: r.status }));
+    return r;
+  };
+
   /** Fetch one entry's files as {base, bytes} items — pack manifests first,
    *  then every listed file; vxp bytes come from the IDB cache when present;
    *  'file' entries are the URL itself. `sub(0..1)` reports progress into
@@ -167,19 +186,20 @@ class ExpansionPacks {
       const url = new URL(entry.spec, location.href).href;
       let bytes: any = await vxpCache.get(url);
       if (!bytes) {
-        const r = await fetch(url);
-        if (!r.ok) throw new Error(`${r.status}`);
+        const r = await this._fetch(url);
         bytes = await r.arrayBuffer();
         vxpCache.put(url, bytes);
       }
       entry.bytes = bytes.byteLength; // packed archive size for the addons detail view
       sub?.(0.9);
-      return Object.entries(unzipSync(new Uint8Array(bytes))).map(([path, b]: [string, any]) => ({ base: decodeURIComponent(path.split('/').pop()), bytes: b }));
+      let unz;
+      try { unz = unzipSync(new Uint8Array(bytes)); } // an HTML error page in place of a zip lands here
+      catch { throw new AddonImportError('notZip', localizer.translate('addon.errZip')); }
+      return Object.entries(unz).map(([path, b]: [string, any]) => ({ base: decodeURIComponent(path.split('/').pop()), bytes: b }));
     }
     if (entry.type === 'file') { // one URL, one file — routed by extension in _apply
       const url = new URL(entry.spec, location.href).href;
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`${r.status}`);
+      const r = await this._fetch(url);
       sub?.(0.9);
       const buf = await r.arrayBuffer();
       entry.bytes = buf.byteLength;
@@ -188,11 +208,12 @@ class ExpansionPacks {
     }
     // pack: spec → assets.json url → fetch the manifest then every listed file
     const url = /\.json([?#]|$)/i.test(entry.spec) ? entry.spec : `${entry.spec.replace(/\/*$/, '/')}assets.json`;
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`${r.status}`);
-    const m = await r.json();
+    const r = await this._fetch(url);
+    let m;
+    try { m = await r.json(); } // HTML error pages parse-fail here
+    catch { throw new AddonImportError('badManifest', localizer.translate('addon.errManifest')); }
     const files = Array.isArray(m) ? m : m?.files;
-    if (!Array.isArray(files)) throw new Error(localizer.translate('pack.noFiles'));
+    if (!Array.isArray(files)) throw new AddonImportError('badManifest', localizer.translate('pack.noFiles'));
     const base = new URL(url, location.href).href;
     let got = 0;
     const items = await Promise.all(files.map(async (rel) => {
@@ -343,7 +364,7 @@ class ExpansionPacks {
     }
     if (total) {
       telemetry.track('packs_load', { packs: this.addons.filter((a) => a.type === 'pack').length, vxps: this.addons.filter((a) => a.type === 'vxp').length, files: this.addons.filter((a) => a.type === 'file').length, failed: this.packNotes.length });
-      for (const note of this.packNotes) telemetry.error(new Error(note), { op: 'packs_load' });
+      for (const note of this.packNotes) telemetry.crumb(note, { op: 'packs_load' }, 'packs', 'warning'); // dead addon hosts are data problems, not bugs
     }
   };
 

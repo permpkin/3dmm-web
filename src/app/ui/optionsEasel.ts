@@ -12,7 +12,7 @@ import { renderOptions, RENDER_OPTION_DEFS } from '../renderOptions.ts';
 import { appState } from '../appState.ts';
 import { playbackLoop } from '../playbackLoop.ts';
 import { CURSORS } from './cursorManager.ts';
-import { expansionPacks } from '../expansionPacks.ts';
+import { expansionPacks, AddonImportError } from '../expansionPacks.ts';
 import { toastHost } from '../resources.ts';
 import { TextLink, TextElement, TextField } from './widgets.ts';
 import { telemetry } from '../telemetry.ts';
@@ -628,7 +628,8 @@ export class OptionsEasel extends EaselView {
       this._syncAddons();
     } catch (e) {
       setStatus(String(e.message || e));
-      telemetry.error(e, { op: 'addon_import' });
+      if (e instanceof AddonImportError) telemetry.track('addon_import_failed', { reason: e.reason }); // expected user-facing failure — no Sentry issue
+      else telemetry.error(e, { op: 'addon_import' });
     } finally {
       this._importing = false;
       this._url.pickable = true; this._url.opacity = 1; this._url.dirty();
@@ -685,7 +686,8 @@ export class OptionsEasel extends EaselView {
       telemetry.track('addon_toggle', { type: addon.type, on: addon.enabled });
     } catch (e) {
       addon.failed = true;
-      telemetry.error(e, { op: 'addon_toggle' });
+      if (e instanceof AddonImportError) telemetry.track('addon_toggle_failed', { reason: e.reason, on: !addon.enabled });
+      else telemetry.error(e, { op: 'addon_toggle' });
     }
     addon.loading = false; delete addon.progress;
     this._syncAddons();
