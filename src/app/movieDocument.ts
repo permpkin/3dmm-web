@@ -10,6 +10,7 @@ import { cursorManager, CURSORS } from './ui/cursorManager.ts';
 import { MoviePlayer } from '../engine/player.ts';
 import { ChunkyFile } from '../format/chunky.ts';
 import { serializeMovie } from '../format/movie.ts';
+import { unzipSync, zipSync } from 'fflate';
 import { playbackLoop } from './playbackLoop.ts';
 import { toastHost, baseUrl } from './resources.ts';
 import { editHistory } from './editHistory.ts';
@@ -210,32 +211,107 @@ class MovieDocument {
     }, true);
   };
 
-  /** Open -> file picker; any file is accepted, `openMovie` validates the
-   *  chunky header. */
+  /** Open -> file picker; any file is accepted — zips route through the
+   *  bundle scanner, anything else is a .3mm `openMovie` validates. */
   openMovieFile = () => {
     const inp = document.createElement('input');
     inp.type = 'file';
-    inp.onchange = async () => { const f = inp.files[0]; if (f) await this._busy(async () => this.openMovie(await f.arrayBuffer(), f.name, true, 'file')); };
+    inp.onchange = async () => { const f = inp.files[0]; if (f) await this._busy(() => this.openFile(f)); };
     inp.click();
+  };
+
+  /** Picked file → zip bundles unzip+scan, everything else is a .3mm. */
+  openFile = async (f) => {
+    const buf = await f.arrayBuffer();
+    if (this._isZip(buf)) return this.openZip(buf, f.name, true, 'file');
+    return this.openMovie(buf, f.name, true, 'file');
+  };
+
+  /** True when the buffer opens with a zip record signature
+   *  (PK\x03\x04 local file / PK\x05\x06 empty / PK\x07\x08 spanned). */
+  _isZip = (buf) => {
+    const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    return b[0] === 0x50 && b[1] === 0x4b && (b[2] === 3 || b[2] === 5 || b[2] === 7);
+  };
+
+  /** Open a zip bundle — scan for a .3mm plus addon content: 'addons/<name>/'
+   *  folders each become a pack, loose .vxp/.zip archives re-unzip into one
+   *  group per archive, and any other files group under the archive's name.
+   *  Addons import BEFORE the movie parses so scene 0's actors resolve; a
+   *  canceled or failed openMovie rolls back only the addons we added. */
+  openZip = async (buffer, name, cacheDoc = true, source = 'zip') => {
+    let unz;
+    try { unz = unzipSync(new Uint8Array(buffer)); }
+    catch { toastHost.show(localizer.translate('doc.zipBad')); telemetry.track('movie_open_failed', { name, reason: 'zip' }); return false; }
+    const paths = Object.keys(unz).filter((p) => !p.endsWith('/'));
+    const movies = paths.filter((p) => /\.3mm$/i.test(p))
+      .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b)); // shallowest, then alpha
+    if (!movies.length) { toastHost.show(localizer.translate('doc.zipNoMovie')); telemetry.track('movie_open_failed', { name, reason: 'no_movie' }); return false; }
+    const moviePath = movies[0];
+    // group everything else into addon payloads
+    const groups = new Map(); // addon name -> {base, bytes}[]
+    const add = (g, base, bytes) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push({ base, bytes }); };
+    const loose = [];
+    for (const p of paths) {
+      if (p === moviePath) continue;
+      const m = p.match(/^addons\/([^/]+)\/(.+)$/i); // our own save layout
+      if (m) { add(m[1], m[2], unz[p]); continue; }
+      if (/\.(vxp|zip)$/i.test(p)) { // a nested archive unzips into its own pack
+        try { for (const [ip, ib] of Object.entries(unzipSync(unz[p]))) if (!ip.endsWith('/')) add(p.split('/').pop().replace(/\.[^.]+$/, ''), ip.split('/').pop(), ib); }
+        catch { /* unreadable inner archive — skip */ }
+        continue;
+      }
+      loose.push(p);
+    }
+    for (const p of loose) add(name.replace(/\.zip$/i, ''), p, unz[p]); // leftovers group under the zip's name
+    const pre = new Set(expansionPacks.addons);
+    for (const [g, items] of groups) await expansionPacks.importBundle(g, `${name}:${g}`, items);
+    telemetry.track('movie_open_zip', { name, addons: groups.size, files: paths.length });
+    const ok = this.openMovie(unz[moviePath], moviePath.split('/').pop(), cacheDoc, source);
+    if (!ok) for (const a of expansionPacks.addons) if (!pre.has(a)) expansionPacks.remove(a); // canceled/failed — the doc stayed put, so the addons go too
+    return ok;
   };
 
   /** Run `job` with the wait cursor up — long parse/serialize spans. */
   async _busy(job) { cursorManager.setOverride(CURSORS.wait); cursorManager.apply(null); try { return await job(); } finally { cursorManager.setOverride(null); cursorManager.reset(); } }
 
   /** Save — to the remembered file handle when we have one (saveAs=false),
-   *  else the save-file picker, else a download fallback. */
+   *  else the save-file picker, else a download fallback. With enabled
+   *  non-bundled addons the save becomes a zip bundle: the .3mm plus each
+   *  addon's files under 'addons/<name>/' — openZip reads it back. */
   saveMovie = async (saveAs = false) => this._busy(async () => {
-    const name = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
-    const bytes = telemetry.span('movie_serialize', () => this.movieBytes());
+    const movieName = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
+    const movieBytes = telemetry.span('movie_serialize', () => this.movieBytes());
+    const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length);
+    let bytes = movieBytes, name = movieName;
+    if (saves.length) {
+      const files: any = { [movieName]: movieBytes }, used = new Set();
+      for (const a of saves) {
+        let dir = (a.name || 'addon').replace(/[\\/:*?"<>|]/g, '_') || 'addon';
+        while (used.has(dir)) dir += '_';
+        used.add(dir);
+        const dirFiles = new Set(); // same-name items keep both — suffix before the extension
+        for (const it of a.items) {
+          if (!it?.bytes?.length) continue;
+          let k = it.base;
+          while (dirFiles.has(k)) k = k.replace(/(\.[^.]+)?$/, `_${dirFiles.size}$1`);
+          dirFiles.add(k);
+          files[`addons/${dir}/${k}`] = it.bytes;
+        }
+      }
+      bytes = zipSync(files);
+      name = movieName.replace(/\.3mm$/i, '.zip');
+    }
     let via = 'handle';
+    const ext = name.endsWith('.zip') ? '.zip' : '.3mm';
     try {
-      if (!saveAs && this.saveFileHandle) {
+      if (!saveAs && this.saveFileHandle?.name.endsWith(ext)) { // an ext mismatch falls to the picker — filenames stay honest
         const ws = await this.saveFileHandle.createWritable();
         await ws.write(bytes); await ws.close();
       } else if (window.showSaveFilePicker) {
         via = 'picker';
         this.saveFileHandle = await showSaveFilePicker({ suggestedName: name,
-          types: [{ description: '3D Movie Maker movie', accept: { 'application/octet-stream': ['.3mm'] } }] });
+          types: [{ description: '3D Movie Maker movie', accept: { 'application/octet-stream': ['.3mm', '.zip'] } }] });
         const ws = await this.saveFileHandle.createWritable();
         await ws.write(bytes); await ws.close();
       } else { // no file-system access — download is the browser's save dialog
@@ -247,7 +323,7 @@ class MovieDocument {
         this.saveFileHandle = null;
       }
       toastHost.show(localizer.translate('doc.saved', { name: this.saveFileHandle?.name || name }));
-      telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via });
+      telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped: saves.length });
     } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); telemetry.error(e, { op: 'saveMovie', name }, bytes); } }
   });
 
@@ -270,10 +346,14 @@ class MovieDocument {
       // SPA fallback serves index.html for missing files — same thing as a 404
       if (ct.includes('text/html')) return fail('not_found', `couldn't find that movie — the link may have moved or been deleted`);
     } catch { return fail('unreachable', `couldn't reach that movie — check the link and your connection`); }
-    const magic = buf.byteLength >= 4 ? String.fromCharCode(...new Uint8Array(buf, 0, 4)) : '';
-    if (magic !== 'CHN2' && magic !== '2NHC') return fail('not_chunky', `that file isn't a 3D Movie Maker movie`);
     const name = decodeURIComponent(new URL(url, location.href).pathname.split('/').pop()) || 'movie.3mm';
-    const ok = this.openMovie(buf, name, cacheDoc, 'url');
+    let ok;
+    if (this._isZip(buf)) ok = await this.openZip(buf, name, cacheDoc, 'url'); // zip bundle — its addons resolve, then the movie inside
+    else {
+      const magic = buf.byteLength >= 4 ? String.fromCharCode(...new Uint8Array(buf, 0, 4)) : '';
+      if (magic !== 'CHN2' && magic !== '2NHC') return fail('not_chunky', `that file isn't a 3D Movie Maker movie`);
+      ok = this.openMovie(buf, name, cacheDoc, 'url');
+    }
     if (ok) this.lastMovieUrl = url;
     telemetry.track('movie_open_url', { ok, host: new URL(url, location.href).hostname });
     return ok ? null : `couldn't load that movie`;

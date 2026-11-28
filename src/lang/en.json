@@ -18,7 +18,9 @@
     "discard": "Discard unsaved changes to the current movie?",
     "saved": "saved {name}",
     "saveFailed": "save failed: {err}",
-    "autosaveFailed": "autosave failed: {err}"
+    "autosaveFailed": "autosave failed: {err}",
+    "zipBad": "that zip file couldn't be read",
+    "zipNoMovie": "no movie (.3mm) found in that zip"
   },
   "ui": {
     "settings": "settings",

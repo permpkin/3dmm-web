@@ -485,6 +485,16 @@ class ExpansionPacks {
     return this._importLocal(name, one ? 'file' : 'pack', one ? one.name : common || name, items, progress);
   };
 
+  /** Import a pack folder from a movie zip bundle — dedupes on the `file`
+   *  marker (zip name : folder, plus size) so reopening the same bundle
+   *  doesn't stack duplicates; a matching disabled addon just re-enables. */
+  importBundle = async (name, file, items) => {
+    const bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
+    const dup = this.addons.find((a) => a.file === file && a.bytes === bytes);
+    if (dup) { if (!dup.enabled) await this.setEnabled(dup, true); return dup; }
+    return this._importLocal(name, 'pack', file, items);
+  };
+
   /** Register a local-payload addon — items persist in IDB under the
    *  `local:<id>` spec so boot/enable resolve through _fetchItems like a
    *  stored URL addon. Shared by importFiles' archive/folder paths. */
