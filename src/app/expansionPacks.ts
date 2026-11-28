@@ -51,8 +51,42 @@ class VxpCache {
 }
 const vxpCache = new VxpCache();
 
+/** IndexedDB store for dropped addon payloads — drag-dropped files have no
+ *  URL to refetch, so their raw {base, bytes} items persist here keyed by the
+ *  addon's `local:<id>` spec; boot/enable resolve through _fetchItems like a
+ *  URL-sourced addon. */
+class AddonFileStore {
+  _db = null;
+  open() {
+    if (this._db) return this._db;
+    this._db = new Promise((res) => {
+      const rq = indexedDB.open('mmsaddonfiles', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('files');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    });
+    return this._db;
+  }
+  /** Promise-wrapped put — resolves when the write commits. */
+  async put(id, items) {
+    const db = await this.open(); if (!db) return;
+    return new Promise((res) => { const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put(items, id); tx.oncomplete = () => res(true); tx.onerror = () => res(false); });
+  }
+  /** Read a dropped addon's items, or null when IDB is gone/the record's missing. */
+  async get(id) {
+    const db = await this.open(); if (!db) return null;
+    return new Promise<any>((res) => { const rq = db.transaction('files').objectStore('files').get(id); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); });
+  }
+  /** Remove a dropped addon's payload. */
+  async delete(id) {
+    const db = await this.open(); if (!db) return;
+    db.transaction('files', 'readwrite').objectStore('files').delete(id);
+  }
+}
+const addonFiles = new AddonFileStore();
+
 /** Expected, user-facing addon fetch/parse failure — `reason` buckets it for
- *  telemetry ('network'|'http'|'notZip'|'badManifest') and `message` is the
+ *  telemetry ('network'|'http'|'notZip'|'badManifest'|'local'|'empty') and `message` is the
  *  localized status line. Callers surface the message; it is NOT a bug. */
 export class AddonImportError extends Error {
   reason: string;
@@ -94,7 +128,7 @@ class ExpansionPacks {
   /** Persist the stored addons (URL-sourced ones are session-only; bundled
    *  defaults persist so an enabled one stays on across reloads). */
   _persist() {
-    try { localStorage.setItem(ADDON_KEY, JSON.stringify(this.addons.filter((a) => a.source !== 'url').map(({ type, spec, name, enabled }) => ({ type, spec, name, enabled })))); }
+    try { localStorage.setItem(ADDON_KEY, JSON.stringify(this.addons.filter((a) => a.source !== 'url').map(({ type, spec, name, enabled, file }) => ({ type, spec, name, enabled, file })))); }
     catch { /* quota */ }
   }
   /** Display name for a spec — basename sans extension (an assets.json
@@ -182,6 +216,13 @@ class ExpansionPacks {
    *  'file' entries are the URL itself. `sub(0..1)` reports progress into
    *  the boot bar segment. */
   _fetchItems = async (entry, sub?) => {
+    if (entry.spec?.startsWith('local:')) { // dropped files — the payload lives in IDB, no fetch
+      const items = await addonFiles.get(entry.spec.slice(6));
+      if (!items?.length) throw new AddonImportError('local', localizer.translate('addon.errLocal'));
+      entry.bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
+      sub?.(0.9);
+      return items;
+    }
     if (entry.type === 'vxp') {
       const url = new URL(entry.spec, location.href).href;
       let bytes: any = await vxpCache.get(url);
@@ -394,6 +435,7 @@ class ExpansionPacks {
     this._unapply(addon);
     const i = this.addons.indexOf(addon);
     if (i >= 0) this.addons.splice(i, 1);
+    if (addon.spec?.startsWith('local:')) addonFiles.delete(addon.spec.slice(6)); // drop the persisted payload too
     this._persist();
   };
 
@@ -407,6 +449,51 @@ class ExpansionPacks {
     spec = spec.trim();
     const addon: any = { type: this._inferType(spec), spec, name: this._specName(spec), enabled: true, source: 'stored', failed: false };
     addon.items = await this._fetchItems(addon, (f) => progress?.(f * 0.8));
+    this._apply(addon, (f) => progress?.(0.8 + f * 0.2));
+    this.addons.push(addon);
+    this._persist();
+    return addon;
+  };
+
+  /** Import dropped/picked File objects — a lone .vxp/.zip unzips like a
+   *  URL archive, one other file becomes a 'file' addon, and a folder or
+   *  multi-file drop becomes a 'pack' that keeps each file's relative path
+   *  as its base. Payloads persist in IDB (`local:` spec) so the addon
+   *  re-applies on boot like a stored URL one. Files carry `_rel` (the
+   *  drop's directory path, set by the options easel) when available. */
+  importFiles = async (files, progress?) => {
+    const rel = (f) => (f.webkitRelativePath || f._rel || f.name).replace(/\\/g, '/');
+    const picked = files.filter((f) => !/(^|\/)(__MACOSX|\.|desktop\.ini$|thumbs\.db$)/i.test(rel(f))); // macOS/Windows drop cruft
+    if (!picked.length) throw new AddonImportError('empty', localizer.translate('addon.errEmpty'));
+    const one = picked.length === 1 ? picked[0] : null;
+    if (one && /\.(vxp|zip)$/i.test(one.name)) {
+      let unz;
+      try { unz = unzipSync(new Uint8Array(await one.arrayBuffer())); }
+      catch { throw new AddonImportError('notZip', localizer.translate('addon.errZip')); }
+      const items = Object.entries(unz).map(([path, b]) => ({ base: decodeURIComponent(path.split('/').pop()), bytes: b }));
+      return this._importLocal(one.name.replace(/\.[^.]+$/, ''), 'vxp', one.name, items, progress);
+    }
+    const items = [];
+    for (const [i, f] of picked.entries()) {
+      items.push({ base: rel(f), bytes: new Uint8Array(await f.arrayBuffer()) });
+      progress?.(0.8 * (i + 1) / picked.length);
+    }
+    // name after the shared top folder, else the lone file, else a count
+    const roots = picked.map((f) => rel(f).split('/')[0]);
+    const common = roots.length > 1 && roots.every((r) => r === roots[0]) ? roots[0] : null;
+    const name = one ? one.name.replace(/\.[^.]+$/, '') : common || `${picked.length} files`;
+    return this._importLocal(name, one ? 'file' : 'pack', one ? one.name : common || name, items, progress);
+  };
+
+  /** Register a local-payload addon — items persist in IDB under the
+   *  `local:<id>` spec so boot/enable resolve through _fetchItems like a
+   *  stored URL addon. Shared by importFiles' archive/folder paths. */
+  _importLocal = async (name, type, file, items, progress?) => {
+    const id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const addon: any = { type, spec: `local:${id}`, name, file, enabled: true, source: 'stored', failed: false };
+    addon.items = items;
+    addon.bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
+    await addonFiles.put(id, items);
     this._apply(addon, (f) => progress?.(0.8 + f * 0.2));
     this.addons.push(addon);
     this._persist();

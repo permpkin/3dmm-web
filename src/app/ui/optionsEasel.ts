@@ -435,7 +435,7 @@ class AddonRow extends OptRow {
     ctx.textAlign = 'left';
     const size = a.bytes != null ? ` · ${fmtBytes(a.bytes)}` : '';
     ctx.fillStyle = '#8f8f96';
-    ctx.fillText(`${addonSpecFile(a.spec)} · ${a.type} · ${a.source}${size}${a.ver ? ` · v${a.ver}` : ''}`, nx, ROW_H + 9, dw);
+    ctx.fillText(`${a.file || addonSpecFile(a.spec)} · ${a.type} · ${a.source}${size}${a.ver ? ` · v${a.ver}` : ''}`, nx, ROW_H + 9, dw);
     ctx.fillStyle = '#6f6f78'; ctx.font = `italic 9px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
     ctx.fillText(a.desc || localizer.translate('addon.noDesc'), nx, ROW_H + 22, dw);
     ctx.fillStyle = '#9fc4ff'; ctx.font = `9px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
@@ -469,6 +469,21 @@ class Divider extends Element {
   draw(ctx) {
     ctx.strokeStyle = '#2c2c30'; ctx.beginPath();
     ctx.moveTo(PAD, 3.5); ctx.lineTo(this.w - PAD, 3.5); ctx.stroke();
+  }
+}
+
+/** Translucent drop-target shown while files are dragged over the window —
+ *  a dashed accent frame + hint text covering the addons panel. */
+class DropHint extends Element {
+  constructor(x, y, w, h) { super(x, y, w, h); this.pickable = false; }
+  /** Paint the dim + dashed frame + centered hint. */
+  draw(ctx) {
+    ctx.fillStyle = 'rgba(16,24,38,0.8)'; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.strokeStyle = '#7db4ff'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.strokeRect(4, 4, this.w - 8, this.h - 8); ctx.setLineDash([]);
+    ctx.fillStyle = '#d8e4ff'; ctx.font = `bold 14px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(localizer.translate('addon.dropHint'), this.w / 2, this.h / 2, this.w - 24);
   }
 }
 
@@ -547,6 +562,84 @@ export class OptionsEasel extends EaselView {
     this.invalidate();
   }
 
+  // --- drag/drop --------------------------------------------------------------
+  /** DOM drop listeners live only while the easel is top-level (onEnter
+   *  re-fires on uncover). */
+  onEnter() {
+    super.onEnter();
+    addEventListener('dragover', this._dragOver);
+    addEventListener('dragleave', this._dragLeave);
+    addEventListener('drop', this._dropFile);
+  }
+  onExit() {
+    removeEventListener('dragover', this._dragOver);
+    removeEventListener('dragleave', this._dragLeave);
+    removeEventListener('drop', this._dropFile);
+    this._dropGlow(false);
+    super.onExit();
+  }
+
+  /** Drag over the window — accept file drops and light the target. */
+  _dragOver = (e) => {
+    if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    this._dropGlow(true);
+  };
+  /** Leaving the window (relatedTarget null) turns the highlight off. */
+  _dragLeave = (e) => { if (!e.relatedTarget) this._dropGlow(false); };
+  /** Drop — extract files (folders flatten via webkitGetAsEntry) and import. */
+  _dropFile = (e) => {
+    e.preventDefault();
+    this._dropGlow(false);
+    this._doDropImport(e.dataTransfer);
+  };
+
+  /** Toggle the drop-target highlight over the addons panel — dragging
+   *  files jumps to the addons tab so the target reads where it lands. */
+  _dropGlow(on) {
+    if (on && this._tab !== 'addons') this._showTab('addons');
+    if (on && !this._dropEl) {
+      const g = this._groups.addons;
+      this._dropEl = this.add(new DropHint(g.x, g.y, g.w, g.h));
+    }
+    if (this._dropEl && this._dropEl.visible !== on) { this._dropEl.visible = on; this.invalidate(); }
+  }
+
+  /** Drop payload → File[] → the shared import runner. Folder drops arrive
+   *  as FileSystemEntry items; plain files fall back to dataTransfer.files. */
+  _doDropImport = async (dt) => {
+    if (!dt || this._importing) return;
+    let files = [];
+    const entries = Array.from<any>(dt.items || []).map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+    if (entries.length) for (const en of entries) files.push(...await this._readEntry(en));
+    else files = Array.from(dt.files || []);
+    if (!files.length) return;
+    this._runImport((prog) => expansionPacks.importFiles(files, prog));
+  };
+
+  /** Flatten a FileSystemEntry to File[] — directories recurse (readEntries
+   *  pages ~100 entries per call, so loop until it empties). Each file gets
+   *  `_rel`, its path under the dropped root, so importFiles can name the
+   *  addon after the folder. */
+  _readEntry = async (en, prefix = '') => {
+    const rel = (prefix ? prefix + '/' : '') + en.name;
+    if (en.isFile) {
+      const f = await new Promise<any>((res) => en.file(res, () => res(null)));
+      if (!f) return [];
+      f._rel = rel;
+      return [f];
+    }
+    if (!en.isDirectory) return [];
+    const rd = en.createReader(), out = [];
+    for (;;) {
+      const batch = await new Promise<any[]>((res) => rd.readEntries(res, () => res([])));
+      if (!batch.length) break;
+      for (const e of batch) out.push(...await this._readEntry(e, rel));
+    }
+    return out;
+  };
+
   // --- graphics ---------------------------------------------------------------
   /** The render-options rows (the easel's original content). */
   _buildGraphics(g, rows) {
@@ -603,31 +696,30 @@ export class OptionsEasel extends EaselView {
     this._addonsGroup?.invalidate(); // divider/list moved — repaint the old rects too
   }
 
-  /** Validate, fetch+apply via expansionPacks, then reset the form. The url
-   *  field, type select, and import button disable while the fetch runs —
-   *  the status line reports progress, then the outcome (including skipped
-   *  files like .cfg descriptors). */
-  _doImport = async () => {
+  /** Status line under the import form — red by default, blue progress. */
+  _setStatus = (t, color = '#e8a0a0') => { this._status.text = t; this._status.color = color; this._status.dirty(); this._layoutAddons(); };
+
+  /** Shared import runner — `job(progress)` resolves the applied addon
+   *  (URL spec or dropped files). The url field and import button disable
+   *  while it runs; the status line reports progress then the outcome
+   *  (including skipped files like .cfg descriptors). AddonImportErrors are
+   *  expected user failures — telemetry.track, not telemetry.error. */
+  _runImport = async (job) => {
     if (this._importing) return;
-    const setStatus = (t, color = '#e8a0a0') => { this._status.text = t; this._status.color = color; this._status.dirty(); this._layoutAddons(); };
-    const spec = this._url.value.trim();
-    if (!spec) { setStatus(localizer.translate('addon.needUrl')); return; }
     this._importing = true;
     this._url.pickable = false; this._url.opacity = 0.5; this._url.blur(false); this._url.dirty();
     this._importBtn.enabled = false; this._importBtn.dirty();
-    setStatus(localizer.translate('addon.importing'), '#9fc4ff');
+    this._setStatus(localizer.translate('addon.importing'), '#9fc4ff');
     try {
-      const addon = await expansionPacks.import(spec, // type is inferred from the spec's extension
-
-        (f) => setStatus(localizer.translate('addon.importingPct', { pct: Math.round(f * 100) }), '#9fc4ff'));
+      const addon = await job((f) => this._setStatus(localizer.translate('addon.importingPct', { pct: Math.round(f * 100) }), '#9fc4ff'));
       telemetry.track('addon_import', { type: addon.type });
       toastHost.show(localizer.translate('addon.imported', { name: addon.name }));
       this._url.value = ''; this._url.caret = this._url.anchor = 0;
       const skip = addon.skipped?.length ? ' — ' + localizer.translate('addon.ignored', { files: addon.skipped.join(', ') }) : '';
-      setStatus(localizer.translate('addon.importedFiles', { name: addon.name, files: addon.loaded ?? addon.items.filter(Boolean).length }) + skip, '#8f8f96');
+      this._setStatus(localizer.translate('addon.importedFiles', { name: addon.name, files: addon.loaded ?? addon.items.filter(Boolean).length }) + skip, '#8f8f96');
       this._syncAddons();
     } catch (e) {
-      setStatus(String(e.message || e));
+      this._setStatus(String(e.message || e));
       if (e instanceof AddonImportError) telemetry.track('addon_import_failed', { reason: e.reason }); // expected user-facing failure — no Sentry issue
       else telemetry.error(e, { op: 'addon_import' });
     } finally {
@@ -635,6 +727,13 @@ export class OptionsEasel extends EaselView {
       this._url.pickable = true; this._url.opacity = 1; this._url.dirty();
       this._importBtn.enabled = true; this._importBtn.dirty();
     }
+  };
+
+  /** URL form commit — the spec's extension settles the addon type. */
+  _doImport = () => {
+    const spec = this._url.value.trim();
+    if (!spec) { this._setStatus(localizer.translate('addon.needUrl')); return; }
+    this._runImport((prog) => expansionPacks.import(spec, prog));
   };
 
   /** Rebuild the addon list rows — called after every enable/remove/import.
