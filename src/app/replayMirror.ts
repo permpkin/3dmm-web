@@ -20,6 +20,7 @@ class ReplayMirror {
     if (!ui?.parentNode) return;
     const c = this.canvas = document.createElement('canvas');
     c.id = 'uiMirror';
+    c.width = 640; c.height = 480; // valid bitmap before first layout — createImageBitmap rejects 0-size canvases
     ui.parentNode.insertBefore(c, ui); // under #ui — same box via #uiMirror CSS
     this.ctx = c.getContext('2d');
     this.ctx.imageSmoothingEnabled = false; // NN copy — same pixels #ui's own CSS upscale shows
@@ -42,11 +43,12 @@ class ReplayMirror {
 
   /** Blit the current #ui frame into the mirror and hand it to Sentry. */
   _tick() {
-    if (document.hidden) return;
+    if (document.hidden || !this.canvas?.width || !this.canvas?.height) return;
     const ui = elementById('ui');
     if (!(ui instanceof HTMLCanvasElement) || !ui.width) return;
     this.ctx.drawImage(ui, 0, 0, this.canvas.width, this.canvas.height);
-    replayCanvas.snapshot(this.canvas, { skipRequestAnimationFrame: true });
+    try { replayCanvas.snapshot(this.canvas, { skipRequestAnimationFrame: true }); }
+    catch { /* snapshotting is best-effort — never an error event */ }
   }
 }
 

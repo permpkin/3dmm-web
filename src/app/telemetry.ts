@@ -60,14 +60,15 @@ class Telemetry {
    *  when one is open; `attach` overrides with caller-supplied bytes (e.g.
    *  the buffer that failed to open). */
   error = (err, context: Record<string, any> = {}, attach?: Uint8Array) => {
+    const { level, ...ctx } = context; // level passes through to the Sentry scope (e.g. capability failures report as warnings)
     let m: any = null;
     try { m = this.movieContext?.(); } catch { /* un-serializable doc — report anyway */ }
     const pos = m ? { movie: m.name, scene: m.scene, frame: m.frame } : {};
     if (this.sentryOn) {
       const bytes = attach || m?.bytes;
-      const base = (attach ? context.name : m?.name) || 'movie';
+      const base = (attach ? ctx.name : m?.name) || 'movie';
       Sentry.captureException(err, {
-        captureContext: { extra: { ...context, ...pos } },
+        captureContext: { extra: { ...ctx, ...pos }, ...(level ? { level } : {}) },
         attachments: bytes ? [{ filename: /\.3mm$/i.test(base) ? base : `${base}.3mm`, data: bytes }] : undefined,
       });
     }

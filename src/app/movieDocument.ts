@@ -77,6 +77,12 @@ export const DOC_AUTOSAVE_KEY = 'mmsdoc.autosave';
 /** {scene, frame} of the last viewed position — refreshed on every navigation. */
 export const DOC_POSITION_KEY = 'mmsdoc.pos';
 
+/** Parser throws reachable with a malformed or foreign file — every message
+ *  the chunky/movie/kcdc readers produce plus native DataView bounds errors.
+ *  These are data problems (toast only), not Sentry issues. */
+const MALFORMED = /not a chunky file|bad chunky index|unknown CRP size|missing chunk|unknown codec|no MVIE chunk|compressed stream|codec flag|KCD[2C]|byte order marker|bounds of the DataView/i;
+const isMalformedFile = (e) => e instanceof RangeError || MALFORMED.test(e?.message || '');
+
 /** The working movie document: open/save portfolio commands plus the
  *  autosave loop — the serialized .3MM lives in IndexedDB with a synchronous
  *  localStorage mirror. */
@@ -102,7 +108,8 @@ class MovieDocument {
     try { p = telemetry.span('movie_parse', () => new MoviePlayer(new ChunkyFile(buffer, name), appState.contentLibrary)); }
     catch (e) { // a failed load leaves the old movie open
       toastHost.show(e.message);
-      telemetry.error(e, { op: 'openMovie', name }, new Uint8Array(buffer));
+      if (isMalformedFile(e)) telemetry.track('movie_open_failed', { name, reason: e.message }); // user picked a non-movie/corrupt file
+      else telemetry.error(e, { op: 'openMovie', name }, new Uint8Array(buffer));
       return false;
     }
     telemetry.track('movie_open', { name, scenes: p.movie.scenes.length, source });

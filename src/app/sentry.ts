@@ -24,6 +24,9 @@ if (import.meta.env.VITE_SENTRY_DSN) Sentry.init({
     // so it never lazy-loads Sentry's CDN at click time
     Sentry.feedbackSyncIntegration({ autoInject: false, colorScheme: 'system' }),
   ],
+  // THREE console.errors once per context-name attempt on devices that can't
+  // create a context — createRenderer's own WebGLUnavailableError covers it
+  ignoreErrors: ['THREE.WebGLRenderer: A WebGL context could not be created'],
   tracesSampleRate: 1.0,
   // no trace propagation — the app only talks to third-party hosts
   replaysSessionSampleRate: 0.1,

@@ -69,16 +69,22 @@ const manifest = await bootSequence.manifestPromise;
 
 const libraryProgress = bootView.segment(0.74);
 const libraryParts = new Map(); // per-.3CN byte fraction
-appState.setContentLibrary(await Library.load((n) => assetUrl(`data/${n}`), (n, got, tot) => {
-  libraryParts.set(n, tot ? got / tot : 1);
-  libraryProgress([...libraryParts.values()].reduce((a, b) => a + b, 0) / CONTENT_FILES.length, `loading ${n.toLowerCase()}`);
-}));
+try {
+  appState.setContentLibrary(await Library.load((n) => assetUrl(`data/${n}`), (n, got, tot) => {
+    libraryParts.set(n, tot ? got / tot : 1);
+    libraryProgress([...libraryParts.values()].reduce((a, b) => a + b, 0) / CONTENT_FILES.length, `loading ${n.toLowerCase()}`);
+  }));
+} catch (e) { // the content repo is unreachable (flaky network, down host) — nothing below can run
+  telemetry.error(e, { op: 'boot_content' });
+  bootView.fail(localizer.translate('boot.contentFailed'));
+  await new Promise<void>(() => {}); // halt module eval — the fatal notice stays up
+}
 appState.setSocialPalette(new Uint8Array(await (await fetch(`${baseUrl}local/socpal.pal`)).arrayBuffer()));
 bootSequence.advanceMiscTick(localizer.translate('boot.palette'));
 try {
   appState.setSceneRenderer(createRenderer(elementById('view'), appState.socialPalette));
 } catch (e) { // no WebGL at all (GPU blocked/crashed) — nothing below can run without it
-  telemetry.error(e, { op: 'webgl_init' });
+  telemetry.error(e, { op: 'webgl_init', level: 'warning' }); // capability fact, not a defect — counts without alerting
   bootView.fail(localizer.translate('boot.webglFailed'));
   await new Promise<void>(() => {}); // halt module eval — the fatal notice stays up
 }

@@ -22,6 +22,22 @@ export class Library {
     this._tdf = new Map();
     this._msnd = new Map();
     this._rtmpl = new Map(); // runtime-built templates (e.g. 3D text) not present in any file
+    this._parseWarn = new Set(); // corrupt-chunk warnings already emitted (once each)
+  }
+
+  /** fetch with retry+backoff — content streams from the upstream repo, so
+   *  one flaky request shouldn't kill the boot. */
+  static async _fetchContent(url) {
+    let err;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const res = await fetch(url);
+        if (res.ok || i === 2) return res;
+        err = new Error(`${res.status}`);
+      } catch (e) { err = e; }
+      await new Promise((r) => setTimeout(r, 600 * (i + 1) * (i + 1))); // 600ms, 2.4s
+    }
+    throw err;
   }
 
   /** Fetch and parse all CONTENT_FILES via `resolve(name) -> url`, reporting
@@ -29,7 +45,7 @@ export class Library {
   static async load(resolve, onProgress?) {
     const files = [];
     for (const n of CONTENT_FILES) { // sequential — one fetch (and one progress caption) at a time
-      const res = await fetch(resolve(n));
+      const res = await Library._fetchContent(resolve(n));
       if (!res.ok) throw new Error(`failed to load ${n}`);
       let buf;
       const rd = res.body?.getReader?.();
@@ -82,12 +98,16 @@ export class Library {
   }
 
   /** Parse-and-memoize helper: resolves `tag`, caches by file+cno in `map`,
-   *  and runs `fn(file, cno)` on a miss. */
+   *  and runs `fn(file, cno)` on a miss. A parse throw caches null — a corrupt
+   *  chunk inside a valid file degrades to a missing asset, not a crash. */
   _cached(map, tag, fn) {
     const chunkyFile = this.resolve(tag);
     if (!chunkyFile) return null;
     const key = `${chunkyFile === this.movieFile ? 'movie' : chunkyFile.name}:${tag.cno}`;
-    if (!map.has(key)) map.set(key, fn(chunkyFile, tag.cno));
+    if (!map.has(key)) {
+      try { map.set(key, fn(chunkyFile, tag.cno)); }
+      catch (e) { map.set(key, null); console.warn(`[library] ${key}:`, e.message); }
+    }
     return map.get(key);
   }
 
@@ -107,8 +127,18 @@ export class Library {
   }
   /** Resolve a BKGD tag to a parsed background scene. */
   bkgd(tag) { return this._cached(this._bkgd, tag, parseBkgd); }
-  /** Resolve an MTRL tag to a material — uncached; materials are small. */
-  mtrl(tag) { const chunkyFile = this.resolve(tag); return chunkyFile ? parseMtrl(chunkyFile, tag.cno) : null; }
+  /** Resolve an MTRL tag to a material — uncached; materials are small. A
+   *  corrupt MTRL (bad BOM etc.) warns once and resolves to no material. */
+  mtrl(tag) {
+    const chunkyFile = this.resolve(tag);
+    if (!chunkyFile) return null;
+    try { return parseMtrl(chunkyFile, tag.cno); }
+    catch (e) {
+      const k = `${chunkyFile.name}:${tag.cno}`;
+      if (!this._parseWarn.has(k)) { this._parseWarn.add(k); console.warn(`[library] mtrl ${k}:`, e.message); }
+      return null;
+    }
+  }
   /** Resolve a TDF tag to a parsed 3D-text font. */
   tdf(tag) { return this._cached(this._tdf, tag, parseTdf); }
   /** Resolve an MSND tag to a parsed sound. */

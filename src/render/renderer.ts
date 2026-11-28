@@ -190,10 +190,14 @@ export const createRenderer = (canvas, basePalette) => {
   let ctx = null;
   try {
     const probe = document.createElement('canvas');
-    ctx = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
+    ctx = probe.getContext('webgl2'); // THREE is WebGL2-only — a webgl1 pass here just fails inside WebGLRenderer
   } catch { /* probe failure = no WebGL */ }
   if (!ctx) throw new WebGLUnavailableError('browser could not create a WebGL context');
-  return new Renderer(canvas, basePalette); // probe passed — a throw here is a real renderer failure
+  try { return new Renderer(canvas, basePalette); }
+  catch (e) { // a context-creation throw after a passing probe is still a capability failure, not a renderer bug
+    if (/webgl context/i.test(e?.message || '')) throw new WebGLUnavailableError(e.message);
+    throw e;
+  }
 };
 
 /** WebGL scene renderer reproducing 3DMM's 8-bit palette pipeline — indexed
