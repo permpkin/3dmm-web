@@ -1,31 +1,19 @@
 import * as Sentry from '@sentry/browser';
 import { useUiState, useEditState, appState } from './appState.ts';
-// Telemetry — one `track()` fans an event out to Sentry breadcrumbs and
-// Google Analytics. Everything degrades to no-ops without the env vars, so
-// call sites never guard. Store subscriptions + a property trap on
-// editorTools.tool cover the whole internal event surface; action sites that
-// carry data (movie open/save, packs) call track() directly.
+// Telemetry — one `track()` records an event as a Sentry breadcrumb.
+// Everything degrades to no-ops without the DSN env var, so call sites never
+// guard. Store subscriptions + a property trap on editorTools.tool cover the
+// whole internal event surface; action sites that carry data (movie
+// open/save, packs) call track() directly.
 class Telemetry {
-  gaId = import.meta.env.VITE_GA_MEASUREMENT_ID || '';
   sentryOn = !!import.meta.env.VITE_SENTRY_DSN;
   /** Set by movieDocument — returns the working doc's {bytes, name, scene,
    *  frame} so error events can carry the movie + position, or null. */
   movieContext: (() => any) | null = null;
   _seenErrors = new Set();
 
-  /** Inject gtag.js and wire the store subscriptions — called once from main. */
+  /** Wire the store subscriptions — called once from main. */
   init = () => {
-    if (this.gaId) { // deferred script + the classic dataLayer shim
-      const w = window as any;
-      w.dataLayer = w.dataLayer || [];
-      w.gtag = w.gtag || function () { w.dataLayer.push(arguments); };
-      const s = document.createElement('script');
-      s.async = true;
-      s.src = `https://www.googletagmanager.com/gtag/js?id=${this.gaId}`;
-      document.head.appendChild(s);
-      w.gtag('js', new Date());
-      w.gtag('config', this.gaId);
-    }
     this._wireStores();
     this._trackUrlParams();
   };
@@ -48,14 +36,12 @@ class Telemetry {
     this.track('url_params', data);
   };
 
-  /** Named event → Sentry breadcrumb + GA4 event. Use snake_case — GA4
-   *  rejects dots in event names. */
+  /** Named event → Sentry breadcrumb. Use snake_case names. */
   track = (action, data = {}) => {
     if (this.sentryOn) Sentry.addBreadcrumb({ category: 'app', message: action, data, level: 'info' });
-    (window as any).gtag?.('event', action, data);
   };
 
-  /** Non-fatal error → Sentry exception + GA exception event. The working
+  /** Non-fatal error → Sentry exception. The working
    *  movie rides along as a .3mm attachment (+ name/scene/frame in `extra`)
    *  when one is open; `attach` overrides with caller-supplied bytes (e.g.
    *  the buffer that failed to open). */
@@ -72,11 +58,10 @@ class Telemetry {
         attachments: bytes ? [{ filename: /\.3mm$/i.test(base) ? base : `${base}.3mm`, data: bytes }] : undefined,
       });
     }
-    (window as any).gtag?.('event', 'exception', { description: String(err), ...context, ...pos });
   };
 
   /** error() deduped by message — for per-frame failure loops (renderer)
-   *  where the same throw would otherwise flood Sentry/GA. */
+   *  where the same throw would otherwise flood Sentry. */
   errorOnce = (err, context: Record<string, any> = {}, attach?: Uint8Array) => {
     const k = String(err);
     if (this._seenErrors.has(k)) return;
