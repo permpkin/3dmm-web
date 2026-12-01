@@ -18,6 +18,32 @@ import { CURSORS } from './cursorManager.ts';
 import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 
 const FONT = `'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
+
+/** Copy button — flashes green with a tick right of the label for 3s after
+ *  a successful clipboard write, then paints normally again. */
+class CopyButton extends TextButton {
+  _flash = 0;
+  /** Kick the green state; draw() reads the expiry straight off the clock. */
+  flash() {
+    this._flash = performance.now();
+    this.dirty();
+    setTimeout(() => { this._flash = 0; this.dirty(); }, 3000);
+  }
+  draw(ctx) {
+    if (!this._flash || performance.now() - this._flash >= 3000) { super.draw(ctx); return; }
+    ctx.fillStyle = '#2e4a2e'; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.strokeStyle = '#1c1c1e'; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, this.w - 1, this.h - 1);
+    ctx.fillStyle = '#c8ecc8';
+    ctx.font = `bold ${this.size}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(this.text, this.w / 2, this.h / 2 + 1, this.w - 6);
+    // tick just right of the measured label, clamped inside the chip
+    const tw = Math.min(ctx.measureText(this.text).width, this.w - 6);
+    const tx = Math.min(this.w / 2 + tw / 2 + 7, this.w - 11), ty = this.h / 2;
+    ctx.strokeStyle = '#8fd88f'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + 3, ty + 3); ctx.lineTo(tx + 8, ty - 4); ctx.stroke();
+  }
+}
 const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV && typeof location !== 'undefined' ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
 const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
 const MAX_MB = 5; // the worker's upload cap — refuse before POSTing
@@ -127,8 +153,8 @@ export class ShareEasel extends EaselView {
     // copy buttons sit side by side — the embed variant bakes ?mode=embed
     const btnRow = new Element(0, 0, gw, 22); btnRow.pickable = false;
     const bw = Math.floor((gw - 26) / 2);
-    this._copyEmbedBtn = new TextButton(localizer.translate('share.copyEmbed'), 0, 0, bw, 22, () => this._copy(true));
-    this._copyBtn = new TextButton(localizer.translate('share.copyLink'), bw + 26, 0, bw, 22, () => this._copy(false));
+    this._copyEmbedBtn = new CopyButton(localizer.translate('share.copyEmbed'), 0, 0, bw, 22, () => this._copy(true));
+    this._copyBtn = new CopyButton(localizer.translate('share.copyLink'), bw + 26, 0, bw, 22, () => this._copy(false));
     btnRow.add(this._copyEmbedBtn);
     btnRow.add(new TextElement(localizer.translate('share.or'), bw, 0, 26, 22, { size: 10, align: 'center' }));
     btnRow.add(this._copyBtn);
@@ -202,9 +228,10 @@ export class ShareEasel extends EaselView {
     const url = `${SHARE_BASE}/${this._key}${this._params(embed)}`;
     const text = embed ? `<iframe src="${url}" width="640" height="480" frameborder="0"></iframe>` : url;
     const sel = () => { this._field.anchor = 0; this._field.caret = url.length; this._field.dirty(); };
+    const btn = embed ? this._copyEmbedBtn : this._copyBtn;
     if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
     navigator.clipboard.writeText(text).then(
-      () => toastHost.show(localizer.translate('share.copied')),
+      () => { btn.flash(); toastHost.show(localizer.translate('share.copied')); },
       () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
   };
 
