@@ -40,12 +40,12 @@ export default {
   },
   esbuild: { target: 'es2022' },
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
-  server: wranglerUp ? { // share worker — uploads via /api/movies, share links resolve their ?dl byte fetches the same way
+  server: wranglerUp ? { // share worker — uploads via /api/movies, share paths proxy only the app's cors byte fetches
     proxy: {
       '/api/movies': 'http://localhost:8787',
-      '^/\\d{4}-[a-z0-9]{4,16}': { // /<MMYY-id>?dl — the app's byte fetch for a share path
+      '^/\\d{4}-[a-z0-9]{4,16}': { // /<MMYY-id> — fetch() (sec-fetch-mode: cors) gets bytes; navigations get the SPA
         target: 'http://localhost:8787',
-        bypass: (req: any) => req.url?.includes('dl') ? undefined : req.url, // no ?dl -> vite serves the SPA like the worker does
+        bypass: (req: any) => req.headers?.['sec-fetch-mode'] === 'cors' ? undefined : req.url,
       },
     },
   } : {},

@@ -62,7 +62,7 @@ src/app/
     textureCache.ts    `textureCache` singleton (image cache + decode prewarm)
     styles.ts          injectAppStyles() — all app CSS lives here (no style.css)
 worker/              Cloudflare worker — SPA on 3dmm.app + watch.3dmm.app,
-                       share uploads → R2 (30-day links), ShareCache DO, cron sweep
+                       share uploads → R2 (7-day links), ShareCache DO, cron sweep
 src/engine/            chunky-file parse, library, player, sound (spessasynth MIDI)
 src/format/            .3mm/.3cn/.chk parsing + writing
 src/render/            three.js renderer (renders into #view)

@@ -117,11 +117,12 @@ if (queryParams.has('menu')) setTimeout(OptionsEasel.show, 600);
 // after the splash.
 let bootComplete = false, bootError = null;
 // share links — watch.3dmm.app/<MMYY-id> serves this SPA; the app fetches the
-// movie bytes from the same path + ?dl. Shares play in theatre/embed mode by
-// default and never overwrite the working doc (cacheDoc off — a shared movie
-// is for watching, not editing into the local doc).
+// same path for the movie bytes (the worker answers fetches, not navigations).
+// Shares play in theatre/embed mode by default and never overwrite the
+// working doc (cacheDoc off — a shared movie is for watching, not editing
+// into the local doc).
 const shareKey = location.pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i)?.[1];
-const remoteMovie = queryParams.get('3mm') ?? (shareKey ? `${location.pathname}?dl` : null);
+const remoteMovie = queryParams.get('3mm') ?? (shareKey ? location.pathname : null);
 if (remoteMovie) {
   bootError = await movieDocument.openMovieUrl(remoteMovie, !shareKey); // a loaded remote movie becomes the working doc — unless it came via a share link
   bootComplete = !bootError;

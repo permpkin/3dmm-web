@@ -11,3 +11,6 @@ expansions/
 .test-cache/
 .env
 .env.sentry-build-plugin
+
+# miniflare local state (wrangler dev)
+.wrangler/

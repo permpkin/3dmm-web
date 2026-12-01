@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { unzipCapped } from '../format/zip.ts';
 import { ChunkyFile, readGL } from '../format/chunky.ts';
 import { bootView } from './ui/bootView.ts';
 import { packTextures } from './resources.ts';
@@ -235,7 +235,7 @@ class ExpansionPacks {
       entry.bytes = bytes.byteLength; // packed archive size for the addons detail view
       sub?.(0.9);
       let unz;
-      try { unz = unzipSync(new Uint8Array(bytes)); } // an HTML error page in place of a zip lands here
+      try { unz = unzipCapped(new Uint8Array(bytes)); } // an HTML error page in place of a zip lands here
       catch { throw new AddonImportError('notZip', localizer.translate('addon.errZip')); }
       return Object.entries(unz).map(([path, b]: [string, any]) => ({ base: decodeURIComponent(path.split('/').pop()), bytes: b }));
     }
@@ -294,7 +294,7 @@ class ExpansionPacks {
       vxpCache.put(url, bytes);
     }
     entry.bytes = bytes.byteLength;
-    for (const [path, b] of Object.entries(unzipSync(new Uint8Array(bytes)))) {
+    for (const [path, b] of Object.entries(unzipCapped(new Uint8Array(bytes)))) {
       if ((path.split('.').pop() || '').toLowerCase() !== 'cfg') continue;
       const { name, desc, ver } = this._readCfg(b);
       if (name) entry.name = name;
@@ -482,14 +482,14 @@ class ExpansionPacks {
         else items.push({ base: p.split('/').pop(), bytes: b });
       }
       for (const [p, b] of nested) {
-        try { await unpack(p.split('/').pop().replace(/\.[^.]+$/, ''), p.split('/').pop(), Object.entries(unzipSync(b))); }
+        try { await unpack(p.split('/').pop().replace(/\.[^.]+$/, ''), p.split('/').pop(), Object.entries(unzipCapped(b))); }
         catch { items.push({ base: p.split('/').pop(), bytes: b }); } // unreadable nested archive -> lands in the parent's skipped list
       }
       if (items.length) addons.push(await this._importLocal(name, 'vxp', file, items, frac));
     };
     for (const f of archives) {
       let unz;
-      try { unz = unzipSync(new Uint8Array(await f.arrayBuffer())); }
+      try { unz = unzipCapped(new Uint8Array(await f.arrayBuffer())); }
       catch { // the sole drop being unreadable stays a hard error; alongside others it's a skipped loose item
         if (picked.length === 1) throw new AddonImportError('notZip', localizer.translate('addon.errZip'));
         loose.push(f); continue;

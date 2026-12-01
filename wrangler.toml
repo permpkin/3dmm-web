@@ -2,7 +2,7 @@
 # (worker/index.ts), built by `npm run build` into dist/. The worker serves
 # the SPA on both domains and backs cloud sharing: POST /api/movies stores
 # the upload in R2 under a 'MMYY-<id>' key, watch.3dmm.app/<key> serves the
-# app against it, and a daily cron deletes objects past the 30-day
+# app against it, and a daily cron deletes objects past the 7-day
 # retention window. TOML, not .jsonc — build images on wrangler <3.91 don't
 # read the JSON formats.
 name = "3dmm-web"
@@ -43,4 +43,4 @@ tag = "v2"
 new_sqlite_classes = ["RateLimiter"]
 
 [triggers]
-crons = ["15 4 * * *"] # daily 30-day retention sweep over MOVIES
+crons = ["15 4 * * *"] # daily 7-day retention sweep over MOVIES

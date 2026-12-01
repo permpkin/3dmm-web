@@ -10,7 +10,8 @@ import { cursorManager, CURSORS } from './ui/cursorManager.ts';
 import { MoviePlayer } from '../engine/player.ts';
 import { ChunkyFile } from '../format/chunky.ts';
 import { serializeMovie } from '../format/movie.ts';
-import { unzipSync, zipSync } from 'fflate';
+import { zipSync } from 'fflate';
+import { unzipCapped } from '../format/zip.ts';
 import { playbackLoop } from './playbackLoop.ts';
 import { toastHost, baseUrl } from './resources.ts';
 import { editHistory } from './editHistory.ts';
@@ -246,7 +247,7 @@ class MovieDocument {
    *  canceled or failed openMovie rolls back only the addons we added. */
   openZip = async (buffer, name, cacheDoc = true, source = 'zip') => {
     let unz;
-    try { unz = unzipSync(new Uint8Array(buffer)); }
+    try { unz = unzipCapped(new Uint8Array(buffer)); }
     catch { toastHost.show(localizer.translate('doc.zipBad')); telemetry.track('movie_open_failed', { name, reason: 'zip' }); return false; }
     const paths = Object.keys(unz).filter((p) => !p.endsWith('/'));
     const movies = paths.filter((p) => /\.3mm$/i.test(p))
@@ -262,7 +263,7 @@ class MovieDocument {
       const m = p.match(/^addons\/([^/]+)\/(.+)$/i); // our own save layout
       if (m) { add(m[1], m[2], unz[p]); continue; }
       if (/\.(vxp|zip)$/i.test(p)) { // a nested archive unzips into its own pack
-        try { for (const [ip, ib] of Object.entries(unzipSync(unz[p]))) if (!ip.endsWith('/')) add(p.split('/').pop().replace(/\.[^.]+$/, ''), ip.split('/').pop(), ib); }
+        try { for (const [ip, ib] of Object.entries(unzipCapped(unz[p]))) if (!ip.endsWith('/')) add(p.split('/').pop().replace(/\.[^.]+$/, ''), ip.split('/').pop(), ib); }
         catch { /* unreadable inner archive — skip */ }
         continue;
       }
@@ -350,9 +351,8 @@ class MovieDocument {
     let url;
     try { url = /^[\w.-]+$/.test(urlOrName) ? `${baseUrl}movies/${urlOrName}` : new URL(urlOrName, location.href).href; }
     catch { return fail('bad_url', `that doesn't look like a movie link`); }
-    // a cloud share URL (<host>/<MMYY-id>) serves the SPA — ?dl asks the
-    // worker for the raw movie bytes instead
-    if (/^\/\d{4}-[a-z0-9]{4,16}\/?$/i.test(new URL(url).pathname) && !/[?&]dl\b/.test(url)) url += (url.includes('?') ? '&' : '?') + 'dl';
+    // a cloud share URL (<host>/<MMYY-id>) serves the SPA to navigations
+    // but the bytes to fetches — this fetch() arrives as the latter
     let buf;
     try {
       const res = await fetch(url);
