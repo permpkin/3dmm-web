@@ -20,7 +20,7 @@ interface Env {
   SHARE_CACHE: DurableObjectNamespace;
 }
 
-const MAX_BYTES = 10 * 1024 * 1024; // movies + bundled addons stay small — 10MB cap keeps abuse bounded
+const MAX_BYTES = 25 * 1024 * 1024; // movies + bundled addons stay small — 25MB cap keeps abuse bounded
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const KEY_RE = /^(\d{4})-([a-z0-9]{4,16})$/; // MMYY-random
 const SHARE_PATH_RE = /^\/(\d{4}-[a-z0-9]{4,16})\/?$/;

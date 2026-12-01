@@ -188,9 +188,16 @@ export class ShareEasel extends EaselView {
   _doShare = async () => {
     try {
       const { bytes, name, zipped } = movieDocument.bundleBytes(true, true); // only the addons the movie actually uses
+      if (bytes.length > 25 * 1024 * 1024) { // the worker caps uploads at 25MB — refuse before POSTing
+        this._field.value = '';
+        this._setStatus(localizer.translate('share.tooLarge'));
+        telemetry.track('movie_share_failed', { err: 'too_large', bytes: bytes.length });
+        return;
+      }
       const res = await fetch(`${API_BASE}/api/movies`, { method: 'POST',
         headers: { 'content-type': 'application/octet-stream', 'x-movie-name': name },
         body: bytes });
+      if (res.status === 413) { this._field.value = ''; this._setStatus(localizer.translate('share.tooLarge')); return; }
       if (!res.ok) throw new Error(`server said ${res.status}`);
       const { key } = await res.json<any>();
       this._key = key;
