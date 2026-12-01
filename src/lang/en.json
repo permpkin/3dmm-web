@@ -167,7 +167,7 @@
     "more": "additional options",
     "startAt": "start from (scene {scene}: frame {frame})",
     "incOpts": "include graphics settings",
-    "copyEmbed": "copy embed link",
+    "copyEmbed": "copy html embed",
     "or": "or",
     "copyLink": "copy link",
     "copied": "link copied",

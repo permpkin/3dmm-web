@@ -195,14 +195,15 @@ export class ShareEasel extends EaselView {
     this._field.dirty();
   };
 
-  /** Copy the share link — `embed` bakes ?mode=embed into the copy.
-   *  Clipboard API first, selection fallback. */
+  /** Copy the share link — `embed` copies an iframe snippet with the
+   *  ?mode=embed link as its src. Clipboard API first, selection fallback. */
   _copy = (embed) => {
     if (!this._key) return;
     const url = `${SHARE_BASE}/${this._key}${this._params(embed)}`;
+    const text = embed ? `<iframe src="${url}" width="640" height="480" frameborder="0"></iframe>` : url;
     const sel = () => { this._field.anchor = 0; this._field.caret = url.length; this._field.dirty(); };
     if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
-    navigator.clipboard.writeText(url).then(
+    navigator.clipboard.writeText(text).then(
       () => toastHost.show(localizer.translate('share.copied')),
       () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
   };
