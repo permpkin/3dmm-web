@@ -13,6 +13,11 @@ let bundledPackages: string[] = [];
 try { bundledPackages = readdirSync(resolve('public/packages')).filter((f) => !f.startsWith('.')); } catch {}
 const MIME = { '.json': 'application/json', '.png': 'image/png', '.cur': 'application/octet-stream' };
 
+// the dev proxy only exists when `npx wrangler dev` is up — probing keeps
+// ECONNREFUSED spam out of the console when it isn't
+const wranglerUp = await fetch('http://localhost:8787/api/movies', { method: 'HEAD', signal: AbortSignal.timeout(500) })
+  .then(() => true).catch(() => false);
+
 export default {
   base: './',
   build: {
@@ -33,9 +38,9 @@ export default {
   },
   esbuild: { target: 'es2022' },
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
-  server: { // /api hits the share worker — run `npx wrangler dev` alongside for local uploads
-    proxy: { '/api': 'http://localhost:8787' },
-  },
+  server: wranglerUp ? { // /api/movies is the worker's only route — run `npx wrangler dev` alongside for local uploads
+    proxy: { '/api/movies': 'http://localhost:8787' },
+  } : {},
   optimizeDeps: { rolldownOptions: { transform: { target: 'es2022' } } }, // dep pre-bundle target — esbuildOptions is deprecated under Rolldown
   plugins: [
   // source-map upload — org/project/token all come from SENTRY_* env vars;
