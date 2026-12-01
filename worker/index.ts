@@ -127,12 +127,18 @@ async function serveMovie(key: string, env: Env, request: Request): Promise<Resp
 }
 
 /** Existence check through the shared DO — caches R2 HEAD results ~60s so
- *  a hot link doesn't hammer the bucket. */
+ *  a hot link doesn't hammer the bucket. Falls back to a direct HEAD if the
+ *  DO is unavailable (e.g. free-tier daily limits exhausted) — it's only a
+ *  cache, never a reason to 500 a share link. */
 async function movieExists(key: string, env: Env): Promise<boolean> {
-  const stub = env.SHARE_CACHE.get(env.SHARE_CACHE.idFromName('global'));
-  const res = await stub.fetch(`https://share-cache/${key}`);
-  const { exists } = await res.json<any>();
-  return !!exists;
+  try {
+    const stub = env.SHARE_CACHE.get(env.SHARE_CACHE.idFromName('global'));
+    const res = await stub.fetch(`https://share-cache/${key}`);
+    const { exists } = await res.json<any>();
+    return !!exists;
+  } catch {
+    return !!(await env.MOVIES.head(key));
+  }
 }
 
 /** The dead-link page — shared movies only live 7 days. */

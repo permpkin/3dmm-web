@@ -36,9 +36,10 @@ class_name = "ShareCache"
 name = "RATE_LIMIT"
 class_name = "RateLimiter"
 
+# sqlite backend — the only DO storage backend on the Workers Free plan
 [[migrations]]
 tag = "v1"
-new_classes = ["ShareCache"]
+new_sqlite_classes = ["ShareCache"]
 
 [[migrations]]
 tag = "v2"
