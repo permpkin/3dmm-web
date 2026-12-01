@@ -226,7 +226,7 @@ export class ShareEasel extends EaselView {
   _copy = (embed) => {
     if (!this._key) return;
     const url = `${SHARE_BASE}/${this._key}${this._params(embed)}`;
-    const text = embed ? `<iframe src="${url}" width="640" height="480" frameborder="0"></iframe>` : url;
+    const text = embed ? `<iframe src="${url}" width="640" height="360" frameborder="0"></iframe>` : url;
     const sel = () => { this._field.anchor = 0; this._field.caret = url.length; this._field.dirty(); };
     const btn = embed ? this._copyEmbedBtn : this._copyBtn;
     if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
