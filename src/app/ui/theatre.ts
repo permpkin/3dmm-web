@@ -103,8 +103,8 @@ class Dim extends Element {
 export class EmbedView extends View {
   /** Swap the stack to the embed view. */
   static enter = () => uiRoot.replace(new EmbedView(), 'fade');
-  /** Build the screen+veil, dim, centred rewind/play, volume, settings — the
-   *  canvas is CSS-cropped to the movie strip and chrome hides until hover. */
+  /** Build the screen+veil, dim, centred rewind/play, settings — the canvas
+   *  is CSS-cropped to the movie strip and chrome hides until hover. */
   constructor() {
     super();
     this.interactive = true;
@@ -113,8 +113,6 @@ export class EmbedView extends View {
     this.add(new Veil(0, 60, UI_WIDTH, 360));
     this.dim = new Dim(0, 60, UI_WIDTH, 360); this.dim.pickable = false;
     this.add(this.dim);
-    this.vol = makeVolumeSlider(16, 205, 12, 70);
-    this.add(this.vol);
     this.rewB = new ImageButton('threw', 'threwc', 286, 210, 30, 60, theatreRewind);
     this.add(this.rewB);
     this.playB = new ImageButton(theatrePlayFace, null, 324, 210, 30, 60, theatreTogglePlay);
@@ -133,7 +131,7 @@ export class EmbedView extends View {
     const paused = !appState.playing;
     this.dim.visible = paused;
     for (const b of [this.rewB, this.playB]) { b.visible = paused || this._hover; b.opacity = paused ? 1 : 0.45; b.dirty(); }
-    this.vol.visible = this.settingsEl.visible = this._hover;
+    this.settingsEl.visible = this._hover;
     this.invalidate();
   };
   /** Crop/restore the stage to the movie strip — #ui's middle rows fill a
