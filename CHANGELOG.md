@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.19 — 2026-11-28
+
+- Talent book text column repositioned — shifted right and narrowed
+  (x240/w176, 160px wrap) so it clears the spiral rings and the collage's
+  taped corners
+
 ## 0.2.18 — 2026-11-28
 
 - Talent book now shows the real actor bios — the open-source snapshot's
