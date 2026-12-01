@@ -92,7 +92,7 @@ export class ShareEasel extends EaselView {
       new URL(movieDocument.lastMovieUrl, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})$/i)?.[1];
     const gw = PW - 14;
     this._key = cloudKey || null;
-    this._startPos = false; this._incOpts = false; this._more = false;
+    this._startPos = false; this._incOpts = true; this._more = false; // graphics flags ride the link by default
 
     // current play position — the start-at option's default target
     const mp = appState.moviePlayer;
@@ -117,7 +117,7 @@ export class ShareEasel extends EaselView {
       row(this._field, 6),
       row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0),
       row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._more),
-      row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, false, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._more),
+      row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, true, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._more),
       row(btnRow, 4),
       row(this._status, 0, () => !!this._status.text),
       row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), 0),
