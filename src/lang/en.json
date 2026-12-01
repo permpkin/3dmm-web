@@ -175,7 +175,7 @@
     "expiry": "share links expire 30 days after upload; uploading again replaces your previous link. share the file directly if it needs to live longer.",
     "failed": "couldn't upload — {err}",
     "tooLarge": "this movie is too large to share — the upload limit is 25mb",
-    "dailyLimit": "daily share limit reached — 5 uploads per day",
+    "dailyLimit": "upload limit reached, try again tomorrow",
     "busy": "an upload is already in progress — try again in a moment"
   }
 }

@@ -18,7 +18,7 @@ import { CURSORS } from './cursorManager.ts';
 import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 
 const FONT = `'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
-const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
+const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV && typeof location !== 'undefined' ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
 const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
 const MAX_MB = 25; // the worker's upload cap — refuse before POSTing
 
@@ -120,7 +120,7 @@ export class ShareEasel extends EaselView {
 
     this._field = new TextField(0, 0, gw, 22);
     this._field.font = `10px ${FONT}`;
-    this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'left', bold: false });
+    this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'center', bold: false });
     this._uploadBtn = new TextButton(localizer.translate('share.upload'), 0, 0, 190, 22, () => this._doShare());
     this._uploadBtn.enabled = !!this._bundle;
     this._bar = new ProgressBar(0, 0, gw, 12);
