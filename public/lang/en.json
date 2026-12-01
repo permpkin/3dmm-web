@@ -162,7 +162,8 @@
   },
   "share": {
     "title": "share",
-    "saving": "uploading…",
+    "upload": "upload project",
+    "size": "project size: {mb}",
     "more": "additional options",
     "startAt": "start from (scene {scene}: frame {frame})",
     "incOpts": "include graphics settings",

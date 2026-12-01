@@ -91,6 +91,9 @@ class MovieDocument {
   saveFileHandle = null;   // FileSystemFileHandle for plain save (set by Save As)
   lastMovieUrl = null;     // URL the open movie came from (for cast hand-off)
   documentDirty = false;
+  // share-link state — the last uploaded cloud key plus the doc revision it
+  // belongs to; edits bump revision and invalidate the link
+  shareKey = null; shareRev = 0; revision = 0;
   documentFlushing = false;
   documentWarned = false;
   autosaveTimer = null;
@@ -139,6 +142,7 @@ class MovieDocument {
     p.loadScene = (i) => { _loadScene(i); telemetry.track('scene_load', { scene: i }); this.savePlaybackPosition(); appState.editorTools.syncToolState?.(); };
     p.gotoFrame = (n) => { _gotoFrame(n); this.savePlaybackPosition(); };
     appState.moviePlayer.loadScene(0);
+    this.shareKey = null; // a different doc means a different share link
     editHistory.clear(); appState.setSelectedChildId(-1); appState.setPendingPlacement(null);
     appState.setSelectedTextboxId(-1); appState.setFocusedTextboxId(-1); appState.setTextboxSelection(null); appState.setTextboxAttachment(null); appState.setTextboxSnapshot(null); appState.textboxSelections.clear(); // stale tbox refs die with the movie
     if (appState.moviePlayer.warnings.length) console.warn(appState.moviePlayer.warnings);
@@ -169,6 +173,7 @@ class MovieDocument {
   /** Mark the doc edited and debounce a flush — the leave handlers are the
    *  backstop for the interval. */
   markDocumentDirty = () => {
+    this.revision++; // any change invalidates a generated share link
     this.documentDirty = true;
     clearTimeout(this.autosaveTimer); this.autosaveTimer = setTimeout(this.flushDocument, 1200);
   };
@@ -366,7 +371,11 @@ class MovieDocument {
       if (magic !== 'CHN2' && magic !== '2NHC') return fail('not_chunky', `that file isn't a 3D Movie Maker movie`);
       ok = this.openMovie(buf, name, cacheDoc, 'url');
     }
-    if (ok) this.lastMovieUrl = url;
+    if (ok) {
+      this.lastMovieUrl = url;
+      const share = new URL(url, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i); // cloud shares keep their key — the easel shows it until the doc changes
+      if (share) { this.shareKey = share[1]; this.shareRev = this.revision; }
+    }
     telemetry.track('movie_open_url', { ok, host: new URL(url, location.href).hostname });
     return ok ? null : `couldn't load that movie`;
   });

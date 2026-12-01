@@ -1,8 +1,9 @@
-// Share easel — the map button's panel: opening it uploads the working
-// movie to the cloud (Worker + R2) and fills the link field; option rows
-// bake viewing params into the link — embed mode, a start scene/frame, and
-// the current graphics flags. Cloud links are temporary: the worker deletes
-// uploads after 30 days, and the orange line at the bottom says so.
+// Share easel — the map button's panel. Two states: nothing uploaded yet
+// shows an 'upload project' button, the zip's size, and a progress bar
+// while POSTing; once the worker returns a key it swaps to the link field
+// + option rows + copy buttons. The key lives on movieDocument keyed to the
+// doc revision — closing and reopening the easel keeps the link, and any
+// edit (or a different doc) bumps the revision and reverts to upload.
 import { EaselView } from './easel.ts';
 import { modalSlot } from './modal.ts';
 import { Element } from './element.ts';
@@ -19,6 +20,7 @@ import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 const FONT = `'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
 const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || 'https://watch.3dmm.app';
 const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
+const MAX_MB = 25; // the worker's upload cap — refuse before POSTing
 
 /** Scratch ctx for measuring wrap heights before an element exists. */
 const scratch = document.createElement('canvas').getContext('2d');
@@ -77,22 +79,39 @@ class CheckRow extends Element {
   onClick() { this.on = !this.on; this.onToggle(this.on); this.dirty(); }
 }
 
-/** The share easel — a link field, option rows, a copy button, and the
- *  30-day expiry note. Opening it uploads the movie unless it's already a
- *  cloud link, in which case the existing key is prefilled. */
+/** Sunken track + fill — `value` 0..1. */
+class ProgressBar extends Element {
+  constructor(x, y, w, h = 12) { super(x, y, w, h); this.value = 0; this.pickable = false; }
+  /** Paint the track and the fill. */
+  draw(ctx) {
+    ctx.fillStyle = '#161617'; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.strokeStyle = '#6a6a72'; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, this.w - 1, this.h - 1);
+    if (this.value > 0) { ctx.fillStyle = '#7db4ff'; ctx.fillRect(2, 2, Math.max(0, (this.w - 4) * Math.min(1, this.value)), this.h - 4); }
+  }
+}
+
+/** The share easel — upload button/progress, or the generated link with
+ *  option rows and copy buttons once a key exists for this doc revision. */
 export class ShareEasel extends EaselView {
   /** Open the share panel over the studio. */
   static show = () => modalSlot.open(new ShareEasel());
 
+  /** A link exists and the doc hasn't changed since it was made. */
+  get _linked() { return !!this._key; }
+
   constructor() {
     super();
-    // a share-path source means the movie already lives at a cloud link —
-    // prefill it instead of offering a duplicate upload
-    const cloudKey = movieDocument.lastMovieUrl &&
-      new URL(movieDocument.lastMovieUrl, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})$/i)?.[1];
+    // the key survives only while the doc revision it was uploaded at stands
+    this._key = movieDocument.shareRev === movieDocument.revision ? movieDocument.shareKey : null;
     const gw = PW - 14;
-    this._key = cloudKey || null;
+    this._uploading = false;
     this._startPos = false; this._incOpts = true; this._more = false; // graphics flags ride the link by default
+
+    // the upload payload — precomputed so the size line is honest; also
+    // what _doShare actually POSTs (addons the movie uses, always a zip)
+    try { this._bundle = movieDocument.bundleBytes(true, true); }
+    catch { this._bundle = null; }
+    const mb = this._bundle ? (this._bundle.bytes.length / (1024 * 1024)).toFixed(1) : '?';
 
     // current play position — the start-at option's default target
     const mp = appState.moviePlayer;
@@ -102,6 +121,9 @@ export class ShareEasel extends EaselView {
     this._field = new TextField(0, 0, gw, 22);
     this._field.font = `10px ${FONT}`;
     this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'left', bold: false });
+    this._uploadBtn = new TextButton(localizer.translate('share.upload'), 0, 0, 190, 22, () => this._doShare());
+    this._uploadBtn.enabled = !!this._bundle;
+    this._bar = new ProgressBar(0, 0, gw, 12);
     // copy buttons sit side by side — the embed variant bakes ?mode=embed
     const btnRow = new Element(0, 0, gw, 22); btnRow.pickable = false;
     const bw = Math.floor((gw - 26) / 2);
@@ -110,15 +132,17 @@ export class ShareEasel extends EaselView {
     btnRow.add(this._copyEmbedBtn);
     btnRow.add(new TextElement(localizer.translate('share.or'), bw, 0, 26, 22, { size: 10, align: 'center' }));
     btnRow.add(this._copyBtn);
-    this._copyEmbedBtn.enabled = this._copyBtn.enabled = !!cloudKey;
 
     const row = (el, pad, when = null) => ({ el, pad, when });
     this._rows = [
-      row(this._field, 6),
-      row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0),
-      row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._more),
-      row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, true, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._more),
-      row(btnRow, 4),
+      row(this._uploadBtn, 4, () => !this._linked && !this._uploading),
+      row(this._bar, 4, () => this._uploading),
+      row(new TextElement(localizer.translate('share.size', { mb }), 0, 0, gw, 13, { size: 9, align: 'center', bold: false, color: '#8f8f96' }), 4, () => !this._linked),
+      row(this._field, 6, () => this._linked),
+      row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0, () => this._linked),
+      row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._linked && this._more),
+      row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, true, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._linked && this._more),
+      row(btnRow, 4, () => this._linked),
       row(this._status, 0, () => !!this._status.text),
       row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), 0),
     ];
@@ -129,18 +153,18 @@ export class ShareEasel extends EaselView {
     for (const r of this._rows) this._group.add(r.el);
     this.add(this._plate); this.add(this._closeBtn); this.add(this._group);
     this._relayout();
-    if (cloudKey) this._rebuild();
-    else { this._field.value = localizer.translate('share.saving'); this._doShare(); }
+    this._rebuild(); // fills the field when a key is prefilled
   }
 
-  /** Restack the visible rows and re-fit the plate around them — the
-   *  "additional options" toggle and late-arriving status text resize it. */
+  /** Restack the visible rows and re-fit the plate around them — state
+   *  swaps, the options toggle, and late-arriving status text resize it. */
   _relayout = () => {
     let y = 0;
     for (const r of this._rows) {
       r.el.visible = !r.when || r.when();
       if (r.el.visible) { r.el.y = y; y += r.el.h + r.pad; }
     }
+    this._uploadBtn.x = (this._group.w - this._uploadBtn.w) / 2; // centered
     const ph = 40 + y + 14;
     const px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
     this._plate.x = px; this._plate.y = py; this._plate.h = ph; this._plate.dirty();
@@ -183,32 +207,40 @@ export class ShareEasel extends EaselView {
       () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
   };
 
-  /** Upload the movie — always as a zip bundle so addons ride along; the
-   *  returned key fills the link field and unlocks the copy button. */
-  _doShare = async () => {
-    try {
-      const { bytes, name, zipped } = movieDocument.bundleBytes(true, true); // only the addons the movie actually uses
-      if (bytes.length > 25 * 1024 * 1024) { // the worker caps uploads at 25MB — refuse before POSTing
-        this._field.value = '';
-        this._setStatus(localizer.translate('share.tooLarge'));
-        telemetry.track('movie_share_failed', { err: 'too_large', bytes: bytes.length });
-        return;
+  /** Upload the precomputed zip — XHR so upload progress can drive the bar.
+   *  The returned key fills the field, swaps states, and pins itself to the
+   *  current doc revision so edits invalidate it. */
+  _doShare = () => {
+    if (this._uploading || !this._bundle) return;
+    const { bytes, name, zipped } = this._bundle;
+    if (bytes.length > MAX_MB * 1024 * 1024) { this._setStatus(localizer.translate('share.tooLarge')); return; }
+    this._uploading = true; this._bar.value = 0; this._relayout();
+    const done = (err) => {
+      this._uploading = false;
+      if (err) { this._setStatus(err); this._relayout(); return; }
+      this._relayout();
+    };
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/api/movies`);
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.setRequestHeader('x-movie-name', name);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) { this._bar.value = e.loaded / e.total; this._bar.dirty(); } };
+    xhr.onload = () => {
+      try {
+        if (xhr.status === 413) { done(localizer.translate('share.tooLarge')); telemetry.track('movie_share_failed', { err: 'too_large', bytes: bytes.length }); return; }
+        if (xhr.status !== 200) throw new Error(`server said ${xhr.status}`);
+        const { key } = JSON.parse(xhr.responseText);
+        this._key = key;
+        movieDocument.shareKey = key; movieDocument.shareRev = movieDocument.revision;
+        this._rebuild();
+        telemetry.track('movie_share', { bytes: bytes.length, zipped, startPos: this._startPos, opts: this._incOpts });
+        done(null);
+      } catch (e) {
+        done(localizer.translate('share.failed', { err: e.message || e }));
+        telemetry.track('movie_share_failed', { err: String(e.message || e).slice(0, 60) }); // dead API on a dev host is user-facing, not a bug
       }
-      const res = await fetch(`${API_BASE}/api/movies`, { method: 'POST',
-        headers: { 'content-type': 'application/octet-stream', 'x-movie-name': name },
-        body: bytes });
-      if (res.status === 413) { this._field.value = ''; this._setStatus(localizer.translate('share.tooLarge')); return; }
-      if (!res.ok) throw new Error(`server said ${res.status}`);
-      const { key } = await res.json<any>();
-      this._key = key;
-      this._rebuild();
-      this._copyEmbedBtn.enabled = this._copyBtn.enabled = true;
-      this._copyEmbedBtn.dirty(); this._copyBtn.dirty();
-      telemetry.track('movie_share', { bytes: bytes.length, zipped, startPos: this._startPos, opts: this._incOpts });
-    } catch (e) {
-      this._field.value = '';
-      this._setStatus(localizer.translate('share.failed', { err: e.message || e }));
-      telemetry.track('movie_share_failed', { err: String(e.message || e).slice(0, 60) }); // dead API on a dev host is user-facing, not a bug
-    }
+    };
+    xhr.onerror = () => { done(localizer.translate('share.failed', { err: 'network' })); telemetry.track('movie_share_failed', { err: 'network' }); };
+    xhr.send(bytes);
   };
 }
