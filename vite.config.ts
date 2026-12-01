@@ -13,12 +13,19 @@ let bundledPackages: string[] = [];
 try { bundledPackages = readdirSync(resolve('public/packages')).filter((f) => !f.startsWith('.')); } catch {}
 const MIME = { '.json': 'application/json', '.png': 'image/png', '.cur': 'application/octet-stream' };
 
-// the dev proxy only exists when `npx wrangler dev` is up — probing keeps
-// ECONNREFUSED spam out of the console when it isn't
-// the health check must answer with our app's marker — another project's
-// wrangler dev on 8787 shouldn't get the proxy
-const wranglerUp = await fetch('http://localhost:8787/api/health', { signal: AbortSignal.timeout(500) })
-  .then((r) => r.ok && r.json().then((b: any) => b.app === '3dmm-share')).catch(() => false);
+// the dev proxy follows a live health flag — `wrangler dev` boots slower than
+// vite, so a one-shot probe at startup raced it and the share-path fetches
+// fell through to the SPA (returned index.html as "movie bytes"). Keep
+// probing; bypass lets requests through only while our worker answers.
+// The marker check still means a foreign project's wrangler dev on 8787
+// never gets the proxy.
+let wranglerOk = false;
+const probe = () => fetch('http://localhost:8787/api/health', { signal: AbortSignal.timeout(500) })
+  .then(async (r) => { wranglerOk = r.ok && (await r.json()).app === '3dmm-share'; })
+  .catch(() => { wranglerOk = false; });
+await probe();
+const probeTimer = setInterval(probe, 2000); probeTimer.unref();
+const quiet503 = (proxy: any) => proxy.on('error', (_e: any, _r: any, res: any) => { try { res.writeHead?.(503); res.end?.('share worker offline — is wrangler dev running?'); } catch {} });
 
 export default {
   base: './',
@@ -40,15 +47,16 @@ export default {
   },
   esbuild: { target: 'es2022' },
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
-  server: wranglerUp ? { // share worker — uploads via /api/movies, share paths proxy only the app's cors byte fetches
+  server: { // share worker — proxied only while the health flag says ours is up; otherwise requests fall to vite
     proxy: {
-      '/api/movies': 'http://localhost:8787',
+      '/api/movies': { target: 'http://localhost:8787', bypass: (req: any) => wranglerOk ? undefined : req.url, configure: quiet503 },
       '^/\\d{4}-[a-z0-9]{4,16}': { // /<MMYY-id> — fetch() (sec-fetch-mode: cors) gets bytes; navigations get the SPA
         target: 'http://localhost:8787',
-        bypass: (req: any) => req.headers?.['sec-fetch-mode'] === 'cors' ? undefined : req.url,
+        bypass: (req: any) => wranglerOk && req.headers?.['sec-fetch-mode'] === 'cors' ? undefined : req.url,
+        configure: quiet503,
       },
     },
-  } : {},
+  },
   optimizeDeps: { rolldownOptions: { transform: { target: 'es2022' } } }, // dep pre-bundle target — esbuildOptions is deprecated under Rolldown
   plugins: [
   // source-map upload — org/project/token all come from SENTRY_* env vars;
