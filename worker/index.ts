@@ -75,7 +75,7 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
   const gate = limiter ? await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>() : { ok: true };
   if (!gate.ok) return json({ error: gate.reason }, 429);
 
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(6)))
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)))
     .map((v) => '0123456789abcdefghijklmnopqrstuvwxyz'[v % 36]).join('');
   const key = `${mmyy()}-${id}`;
   const name = (request.headers.get('x-movie-name') || '').slice(0, 200);
@@ -99,7 +99,7 @@ async function serveMovie(key: string, env: Env): Promise<Response> {
   const obj = await env.MOVIES.get(key);
   if (!obj) return new Response('gone', { status: 404, headers: CORS });
   return new Response(obj.body, {
-    headers: { ...CORS, 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=300' },
+    headers: { ...CORS, 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' },
   });
 }
 
@@ -184,6 +184,7 @@ export class RateLimiter {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
+    const { key } = path === '/commit' ? await request.json<any>().catch(() => ({})) : { key: null }; // parse before touching storage — non-storage awaits can interleave with other requests
     const now = Date.now(), today = Math.floor(now / 86400000);
     const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, key: null, inFlight: 0 };
     if (rec.day !== today) { rec.day = today; rec.count = 0; rec.key = null; } // day rollover resets the counter AND the live-file slot — yesterday's key is dead anyway
@@ -194,7 +195,6 @@ export class RateLimiter {
       else { rec.inFlight = now; out = { ok: true, replace: rec.key }; }
     } else if (path === '/commit') {
       rec.inFlight = 0; rec.count += 1;
-      const { key } = await request.json<any>().catch(() => ({}));
       if (key) rec.key = key;
     } else if (path === '/release') {
       rec.inFlight = 0;
