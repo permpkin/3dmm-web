@@ -33,12 +33,10 @@
     "rotateDevice": "Rotate your device to watch the movie"
   },
   "opt": {
-    "catPlayback": "playback",
     "catLighting": "lighting",
     "catShadows": "shadows",
     "catTextures": "textures",
     "catRendering": "rendering",
-    "fps24": "smooth playback (24 fps)",
     "modernLighting": "modern lighting (smooth shading)",
     "lightInt": "intensity",
     "shadowOpacity": "shadow opacity",

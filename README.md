@@ -24,7 +24,10 @@ JavaScript port of the original 1995 engine behavior.
   browsers, cursors, sound studio, scene sorter) built from the game's own
   artwork assets.
 - **Movie saving** — serializes edited movies back to a valid CHN2 `.3mm`
-  file that the original game can open.
+  file that the original game can open. With enabled addons, saving bundles
+  the `.3mm` plus the addon files into a single portable `.zip`.
+- **Talent book** — the studio's per-actor bio pages, filled with the real
+  portfolio text (Background + Dream Roles) from the shipped game.
 - **Modern rendering techniques** — an optional
   [settings menu](#render-settings) layers smooth shading, filtered textures,
   dynamic shadows, high-res rendering and antialiasing on top of the retro
@@ -44,7 +47,7 @@ Or jump straight into a movie — this loads `hospital.3mm` from the
 [3DMMEx](https://github.com/benstone/3DMMEx) samples:
 
 ```
-https://permpkin.github.io/3dmm-web/?3mm=https://raw.githubusercontent.com/benstone/3DMMEx/main/samples/hospital.3mm
+https://3dmm.app/?3mm=https://raw.githubusercontent.com/benstone/3DMMEx/main/samples/hospital.3mm
 ```
 
 ### Self-hosting
@@ -77,6 +80,11 @@ shareable as a link. All parameters combine freely.
   ```
   ?3mm=https://raw.githubusercontent.com/benstone/3DMMEx/main/samples/hospital.3mm
   ```
+
+- **A `.zip` bundle** — the file picker and `?3mm=` both accept zips. The
+  loader scans for a `.3mm` plus addon folders (`addons/<name>/` or loose
+  `.vxp` files), imports the addons, then opens the movie — the layout this
+  app's own save produces when a movie uses addon content.
 
 A successful load replaces the autosaved working doc; a failed link falls
 back to the normal boot and shows an error. With no `?3mm=`, your working
@@ -141,7 +149,7 @@ remote — the editor/theatre chrome never leaves your screen. Two caveats:
 | `?3mm=MYMOVIE.3MM&mode=embed` | a file from your `movies/` folder, screen only |
 | `?mode=theatre` | your working doc in the theatre |
 | `?3mm=https://example.com/movie.3mm&scene=2&frame=30` | remote movie at scene index 2 / frame 30 |
-| `?3mm=https://example.com/movie.3mm&play&opts=fps24` | remote movie playing with smooth playback |
+| `?3mm=https://example.com/movie.3mm&play` | remote movie playing immediately |
 | `?packs=https://example.com/nick` | editor reskinned by an interface pack |
 
 ### Asset packs
@@ -182,21 +190,25 @@ http://localhost:5173/?packs=/expansions/NICK3D
 pack somewhere CORS-enabled and use its URL instead.)
 
 The **addons** tab in settings lists every loaded pack/vxp and can import
-new ones at runtime (asset pack or `.vxp` + URL — imported addons persist in
-localStorage across visits), or enable/disable/remove existing ones.
-Disabling or removing is refused while the open movie references the addon's
-content — the dialog lists the scenes/actors holding the references.
+new ones at runtime — paste an `assets.json`/`.vxp` URL, or **drop files or
+a folder** onto the dialog: a lone `.vxp`/`.zip` unzips as one addon, a
+single file becomes a file addon, and folders/bulk drops unpack each archive
+into its own addon row. Imported addons persist (localStorage + IndexedDB)
+across visits. Addons can be enabled/disabled/removed individually —
+disabling or removing is refused while the open movie references the
+addon's content, and the dialog lists the scenes/actors holding the
+references.
 
 ### Parameter reference
 
 | Param | Description |
 | ----- | ----------- |
-| `3mm` | Movie to load — bare filename resolves to `movies/<name>` on the site, path or URL for a remote file. |
+| `3mm` | Movie to load — bare filename resolves to `movies/<name>` on the site, path or URL for a remote `.3mm`, or a `.zip` bundle (`.3mm` + addons). |
 | `mode` | `edit` (default), `theatre` or `embed` — see [view modes](#view-modes). |
 | `scene` | Scene index to open on (e.g. `?scene=2`). |
 | `frame` | Frame within the scene (e.g. `?frame=30`). |
 | `play` | Start playing immediately (`?play`). |
-| `opts` | Comma-separated renderer flags — `fps24`, `modernLighting`, `shadows`, `castOnOthers`, `selfShadow`, `smoothTex`, `smoothVerts`, `scale2x`, `aa`, `wireframe` (e.g. `?opts=fps24,shadows`). See [render settings](#render-settings). |
+| `opts` | Comma-separated renderer flags — `modernLighting`, `shadows`, `castOnOthers`, `selfShadow`, `smoothTex`, `smoothVerts`, `scale2x`, `aa`, `wireframe` (e.g. `?opts=modernLighting,shadows`). See [render settings](#render-settings). |
 | `menu` | Open the render settings dialog on boot (`?menu`). |
 | `packs` | Comma-separated `assets.json` URLs (or directories containing one) — imports [asset packs](#asset-packs) (e.g. `?packs=/expansions/NICK3D` locally, or a remote URL). |
 | `vxp` | Comma-separated `.vxp` URLs — v3dmm expansion archives (renamed zips of `.3cn`/`.3th`/`.cfg`). Each is fetched once, cached in IndexedDB (`mmsvxp`), unzipped, and merged like an asset pack — actors/props/sounds/backgrounds appear in the browsers (e.g. `?vxp=https://example.com/mod.vxp`). `{a,b,c}` alternates expand too: `?vxp=https://example.com/{mod1,mod2}.vxp` loads both files from one base URL. |
@@ -217,7 +229,6 @@ dropdown values can't — they're not boolean flags).
 
 | Option | Flag | Description |
 | ------ | ---- | ----------- |
-| smooth playback (24 fps) | `fps24` | Renders interpolated in-between frames instead of stepping at the engine's fixed tick rate |
 | modern lighting (smooth shading) | `modernLighting` | Smooth-shaded actor lighting; enables an `intensity` slider (0–200%) |
 | shadow opacity | `selfShadowOp` | Darkness slider shared by all shadow effects |
 | ground shadows | `shadows` | Shadow-mapped shadows cast onto the ground/background |
@@ -231,11 +242,12 @@ dropdown values can't — they're not boolean flags).
 
 ## Commands
 
-| Command         | Description                                    |
-| --------------- | ---------------------------------------------- |
-| `npm run dev`   | Vite dev server                                |
-| `npm test`      | `node:test` unit + integration tests (`test/`) |
-| `npm run build` | Production build to `dist/`                    |
+| Command            | Description                                    |
+| ------------------ | ---------------------------------------------- |
+| `npm run dev`      | Vite dev server                                |
+| `npm test`         | Vitest unit + integration tests (`test/`)      |
+| `npm run typecheck`| `tsc --noEmit`                                 |
+| `npm run build`    | Production build to `dist/`                    |
 
 Tools (run with `node`, files relative to repo root):
 
@@ -258,13 +270,13 @@ refresh (Cmd/Ctrl+Shift+R or Shift+F5) wipes the cache first.
 ## Deployment
 
 The site is a static SPA. `vite.config.js` uses a relative `base`, so the
-built `dist/` works under any mount point — including a GitHub Pages
-project site at `https://<user>.github.io/<repo>/`.
+built `dist/` works under any mount point.
 
-`.github/workflows/deploy.yml` builds and deploys `dist/` to GitHub Pages on
-pushes to `main`, but only when site-affecting files change (`src/`,
-`public/`, `index.html`, `vite.config.js`, `package*.json`). To enable it:
-**Settings → Pages → Source → GitHub Actions**.
+The hosted build at [3dmm.app](https://3dmm.app) is deployed on Cloudflare
+as static assets — `wrangler.toml` maps `dist/` (produced by
+`npm run build`) with no worker script and SPA fallback. Deploy a checkout
+with `npx wrangler deploy`, or connect the repo in the Cloudflare dashboard
+with `npm run build` as the build command and `dist` as the output dir.
 
 Tests run on every PR and push via `.github/workflows/ci.yml`.
 
@@ -298,8 +310,8 @@ readable stack traces (emitted hidden, uploaded, then stripped from `dist/`).
 src/format/    pure-JS Kauai format ports (chunky, movie, content, kcdc, wav, mids)
 src/engine/    scene/actor playback state, content library, sound queue, mat34
 src/render/    three.js renderer + canvas textbox layout
-src/main.js    app entry: boot orchestrator — everything else lives in app/
-src/receiver.js Chromecast CAF receiver entry (receiver.html)
+src/main.ts    app entry: boot orchestrator — everything else lives in app/
+src/receiver.ts Chromecast CAF receiver entry (receiver.html)
 src/app/       state (zustand), res, undo, boot, packs, thumbs, doc, loop,
                opts, sndsrc, cast, i18n + edit/ (movie/sound/tbox mutations)
 src/app/ui/    the canvas UI — the only UI layer: UiRoot view stack, Element,

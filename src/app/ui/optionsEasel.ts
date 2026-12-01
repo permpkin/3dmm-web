@@ -33,7 +33,6 @@ const apply = (key, v) => {
   renderOptions[key] = v;
   localStorage.setItem('opts3dmm', JSON.stringify(renderOptions));
   appState.sceneRenderer.setOpts(renderOptions);
-  if (key === 'fps24' && appState.playing) playbackLoop.setPlaying(true); // restart the loop in the new mode
   playbackLoop.drawFrame();
 };
 

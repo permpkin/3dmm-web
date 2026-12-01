@@ -279,7 +279,7 @@ export class Renderer {
     this.palColors = null;
     this.textboxChrome = null; // {textbox, a, b, caret} — tbox selection/caret chrome for the overlay
     // modern options
-    this.opts = { fps24: false, modernLighting: false, shadows: false, castOnOthers: false, selfShadow: false, smoothTex: false, smoothVerts: false, scale2x: false, aa: 0, wireframe: false, lightInt: 1, shadeInt: 1, selfShadowOp: 0.65 };
+    this.opts = { modernLighting: false, shadows: false, castOnOthers: false, selfShadow: false, smoothTex: false, smoothVerts: false, scale2x: false, aa: 0, wireframe: false, lightInt: 1, shadeInt: 1, selfShadowOp: 0.65 };
     this._prevW = new Map(); this._curW = new Map();   // per-actor part world matrices (prev vs target step)
     this._prevCam = null; this._curCam = null;
     this._sceneIdx = -1;

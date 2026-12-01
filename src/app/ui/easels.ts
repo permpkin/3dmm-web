@@ -11,7 +11,6 @@ import { movieEdits } from '../edit/movieEdits.ts';
 import { soundEdits } from '../edit/soundEdits.ts';
 import { textboxEdits } from '../edit/textboxEdits.ts';
 import { playbackLoop } from '../playbackLoop.ts';
-import { renderOptions } from '../renderOptions.ts';
 import { soundSources } from '../soundSources.ts';
 import { appState } from '../appState.ts';
 import { thumbnails } from '../thumbnails.ts';
@@ -808,11 +807,9 @@ export class ActionBrowser extends EaselView {
       b.cellIndex = i; b.clickSound = 'brwzpic';
       this.add(b); this.cells.push(b);
     }
-    // the preview cycles cels — rAF + matrix lerp under fps24 (like playbackLoop), a plain ~6fps interval otherwise
-    this.acc = 0; this.last = 0; this.raf = null; this._prevW = null; this._curW = null; this.cycleTimer = null;
-    if (renderOptions.fps24) { this.last = performance.now(); this.raf = requestAnimationFrame(this._tick); }
-    else this.cycleTimer = setInterval(() => { if (this.cycling) { this.celn = (this.celn + 1) % this.ccel; this.pose(); } }, 1000 / FPS);
-    this.onModalClose = () => { clearInterval(this.cycleTimer); if (this.raf) cancelAnimationFrame(this.raf); previewRenderer.dispose(); };
+    // the preview cycles cels on a ~6fps interval
+    this.cycleTimer = setInterval(() => { if (this.cycling) { this.celn = (this.celn + 1) % this.ccel; this.pose(); } }, 1000 / FPS);
+    this.onModalClose = () => { clearInterval(this.cycleTimer); previewRenderer.dispose(); };
     this.makeButton('fwd', 'fwdc', X + 204, Y + 320, 59, 46, () => { this.pageIndex = Math.min(this.pageCount() - 1, this.pageIndex + 1); this.render(); }).clickSound = 'pagedn';
     this.makeButton('bback', 'bbackc', X + 54, Y + 320, 59, 46, () => { this.pageIndex = Math.max(0, this.pageIndex - 1); this.render(); }).clickSound = 'pageup';
     this.makeButton('b5celbk', 'b5celbks', X + 447, Y + 290, 27, 16, () => this.step(-1)).clickSound = 'systepb';
@@ -825,28 +822,11 @@ export class ActionBrowser extends EaselView {
 
   /** Total grid pages. */
   pageCount() { return Math.max(1, Math.ceil(this.actions.length / 20)); }
-  /** rAF tick for the fps24 path — accumulates real time into whole cel steps,
-   *  then renders at the fractional remainder (mirrors playbackLoop._tick). */
-  _tick = (now) => {
-    const frameDur = 1000 / FPS;
-    this.acc += now - this.last; this.last = now;
-    while (this.acc >= frameDur) {
-      if (this.cycling) { this._prevW = this._curW; this.celn = (this.celn + 1) % this.ccel; }
-      this.acc -= frameDur;
-    }
-    this.pose(this.cycling ? this.acc / frameDur : 1);
-    this.raf = requestAnimationFrame(this._tick);
-  };
-  /** Pose the preview actor at (anid, celn) and render it framed. `t` in [0,1]
-   *  interpolates part matrices toward the current cel (fps24 smooth mode). */
-  pose(t = 1) {
+  /** Pose the preview actor at (anid, celn) and render it framed. */
+  pose() {
     const { previewActor, meshes, previewScene, previewCamera, box3, tmpB, cV, sV } = this;
     previewActor._setActnCel(this.anid, this.celn); previewActor._positionBody();
-    let w = previewActor.partWorldMatrices();
-    this._curW = w;
-    const prev = t < 1 && this._prevW;
-    if (prev && prev.length === w.length)
-      w = w.map((m, i) => m.map((v, k) => prev[i][k] + (v - prev[i][k]) * t));
+    const w = previewActor.partWorldMatrices();
     box3.makeEmpty();
     previewActor.parts.forEach((p, i) => {
       if (!p.model) return;
@@ -868,13 +848,13 @@ export class ActionBrowser extends EaselView {
     this.anid = an;
     const act = this.previewActor._actn(an);
     this.ccel = act ? act.cels.length : 1;
-    this.celn = 0; this.celnStart = 0; this.cycling = true; this._prevW = null; this.pose();
+    this.celn = 0; this.celnStart = 0; this.cycling = true; this.pose();
   }
   /** Cel fwd/back — stops the cycling and steps the start cel by `d`. */
   step(d) {
     if (this.cycling) { this.cycling = false; this.celnStart = this.celn; }
     this.celnStart = (this.celnStart + d + this.ccel) % this.ccel;
-    this.celn = this.celnStart; this._prevW = null; this.pose();
+    this.celn = this.celnStart; this.pose();
   }
   /** Grid-cell click — selects the action and previews it. */
   pick(b) {
