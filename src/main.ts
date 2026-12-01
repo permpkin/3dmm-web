@@ -152,7 +152,7 @@ const bootMode = queryParams.get('mode') ?? (shareKey ? 'theatre' : null); // sh
 telemetry.track('mode_enter', { mode: bootMode || 'studio' });
 if (bootMode === 'theatre' || bootMode === 'embed') { // cinema/embed views instead of the editor (works for the autosaved doc too, so the studio's theatre link can open it)
   (bootMode === 'theatre' ? TheatreView.enter : EmbedView.enter)();
-  if (appState.moviePlayer.movie.scenes.length) setTimeout(() => playbackLoop.setPlaying(true), 500); // showtime
+  if (bootMode === 'theatre' && appState.moviePlayer.movie.scenes.length) setTimeout(() => playbackLoop.setPlaying(true), 500); // theatre rolls on its own; embeds start paused on the first frame
 } else if (!appState.moviePlayer.movie.scenes.length) setTimeout(tooltips.showGuideTip, 450); // first-boot: point at Add Scene once the splash fades
 soundSources.loadUserSounds();
 if (appState.moviePlayer && queryParams.get('scene')) { appState.moviePlayer.loadScene(+queryParams.get('scene')); playbackLoop.drawFrame(); }
