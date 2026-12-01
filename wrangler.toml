@@ -15,6 +15,7 @@ main = "worker/index.ts"
 routes = [
   { pattern = "3dmm.app", custom_domain = true },
   { pattern = "watch.3dmm.app", custom_domain = true },
+  { pattern = "api.3dmm.app", custom_domain = true },
 ]
 
 [assets]

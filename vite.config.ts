@@ -21,7 +21,7 @@ const MIME = { '.json': 'application/json', '.png': 'image/png', '.cur': 'applic
 // never gets the proxy.
 let wranglerOk = false;
 const probe = () => fetch('http://localhost:8787/api/health', { signal: AbortSignal.timeout(500) })
-  .then(async (r) => { wranglerOk = r.ok && (await r.json()).app === '3dmm-share'; })
+  .then(async (r) => { wranglerOk = r.ok && (await r.json() as any).app === '3dmm-share'; })
   .catch(() => { wranglerOk = false; });
 await probe();
 const probeTimer = setInterval(probe, 2000); probeTimer.unref();

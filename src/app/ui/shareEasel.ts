@@ -45,7 +45,7 @@ class CopyButton extends TextButton {
   }
 }
 const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV && typeof location !== 'undefined' ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
-const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
+const API_BASE = (import.meta as any).env?.VITE_SHARE_API ?? ((import.meta as any).env?.DEV ? '' : 'https://api.3dmm.app'); // dev falls back to the vite proxy; prod talks to the api subdomain
 const MAX_MB = 5; // the worker's upload cap — refuse before POSTing
 
 /** Scratch ctx for measuring wrap heights before an element exists. */

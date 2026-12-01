@@ -146,14 +146,15 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    const apiHost = url.hostname === 'api.3dmm.app' || isLocal(request); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via the loopback check
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request) });
-    if (request.method === 'POST' && path === '/api/movies') {
+    if (request.method === 'POST' && path === '/api/movies' && apiHost) {
       // the API answers only to the app's own origins — browsers send
       // Origin on every POST fetch; local dev (no/loopback IP) is exempt
       if (!isLocal(request) && !appOrigin(request.headers.get('origin'))) return json({ error: 'forbidden' }, 403, request);
       return uploadMovie(request, env, ctx);
     }
-    if (request.method === 'GET' && path === '/api/health') return json({ ok: true, app: '3dmm-share' }, 200, request);
+    if (request.method === 'GET' && path === '/api/health') return json({ ok: true, app: '3dmm-share' }, 200, request); // health stays ungated — the dev probe hits it on localhost
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];
