@@ -3,12 +3,13 @@
 // 3dmm-web worker — serves the SPA assets for both 3dmm.app and
 // watch.3dmm.app, plus the cloud-share API on top:
 //
-//   POST /api/movies        upload movie bytes (.3mm or .zip bundle) -> R2,
+//   POST /api/movies        upload movie bytes (.zip bundle) -> R2,
 //                           returns { key } where key = 'MMYY-<random>'
-//   GET  /dl/<key>          the raw movie bytes (CORS-open — ?3mm= loads it)
+//   GET  /<MMYY-id>?dl      the raw movie bytes — the SPA fetches its own
+//                           share path to get the movie (no public /dl)
 //   GET  /<MMYY-id>         the share link: fast-404s dead month prefixes,
 //                           checks existence (DO-cached), then serves the
-//                           SPA, which detects the path and loads /dl/<key>
+//                           SPA in theatre/embed mode
 //   scheduled (daily cron)  delete R2 objects older than 30 days
 //
 // Retention is 30 days by design — links are for sharing, not hosting.
@@ -68,7 +69,7 @@ async function uploadMovie(request: Request, env: Env): Promise<Response> {
   return json({ key });
 }
 
-/** GET /dl/<key> — the raw bytes; CORS-open so any host's ?3mm= can fetch. */
+/** GET /<key>?dl — the raw bytes for the SPA's own movie fetch. */
 async function serveMovie(key: string, env: Env): Promise<Response> {
   if (!KEY_RE.test(key) || !plausible(key.slice(0, 4))) return new Response('gone', { status: 404, headers: CORS });
   const obj = await env.MOVIES.get(key);
@@ -102,14 +103,13 @@ export default {
     const path = url.pathname;
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (request.method === 'POST' && path === '/api/movies') return uploadMovie(request, env);
-    const dl = path.match(/^\/dl\/(\d{4}-[a-z0-9]{4,16})$/);
-    if (dl && request.method === 'GET') return serveMovie(dl[1], env);
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];
       if (!plausible(key.slice(0, 4))) return gone(); // dead month prefix — skip the DO/R2 lookup entirely
+      if (url.searchParams.has('dl')) return serveMovie(key, env); // the app's own byte fetch — no DO needed
       if (!(await movieExists(key, env))) return gone();
-      return env.ASSETS.fetch(request); // the SPA detects the /MMYY-id path and loads /dl/<key>
+      return env.ASSETS.fetch(request); // the SPA detects the /MMYY-id path and fetches <path>?dl
     }
     return env.ASSETS.fetch(request);
   },

@@ -265,7 +265,7 @@ class MovieDocument {
     }
     for (const p of loose) add(name.replace(/\.zip$/i, ''), p, unz[p]); // leftovers group under the zip's name
     const pre = new Set(expansionPacks.addons);
-    for (const [g, items] of groups) await expansionPacks.importBundle(g, `${name}:${g}`, items);
+    for (const [g, items] of groups) await expansionPacks.importBundle(g, `${name}:${g}`, items, !cacheDoc); // share views (cacheDoc off) get session-only addons
     telemetry.track('movie_open_zip', { name, addons: groups.size, files: paths.length });
     const ok = this.openMovie(unz[moviePath], moviePath.split('/').pop(), cacheDoc, source);
     if (!ok) for (const a of expansionPacks.addons) if (!pre.has(a)) expansionPacks.remove(a); // canceled/failed — the doc stayed put, so the addons go too
@@ -277,13 +277,14 @@ class MovieDocument {
 
   /** Serialize the movie + enabled non-bundled addons into shareable bytes —
    *  the .3mm alone, or a zip bundle (movie at root, addons under
-   *  'addons/<name>/') when addon content is in use. Same payload as
-   *  saveMovie; used by save and the cloud-share upload. */
-  bundleBytes = () => {
+   *  'addons/<name>/') when addon content is in use — `zipAlways` forces
+   *  the zip container even with no addons (the cloud share always
+   *  uploads a bundle). Same payload as saveMovie. */
+  bundleBytes = (zipAlways = false) => {
     const movieName = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
     const movieBytes = telemetry.span('movie_serialize', () => this.movieBytes());
     const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length);
-    if (!saves.length) return { bytes: movieBytes, name: movieName, zipped: 0 };
+    if (!saves.length && !zipAlways) return { bytes: movieBytes, name: movieName, zipped: 0 };
     const files: any = { [movieName]: movieBytes }, used = new Set();
     for (const a of saves) {
       let dir = (a.name || 'addon').replace(/[\\/:*?"<>|]/g, '_') || 'addon';
@@ -341,6 +342,9 @@ class MovieDocument {
     let url;
     try { url = /^[\w.-]+$/.test(urlOrName) ? `${baseUrl}movies/${urlOrName}` : new URL(urlOrName, location.href).href; }
     catch { return fail('bad_url', `that doesn't look like a movie link`); }
+    // a cloud share URL (<host>/<MMYY-id>) serves the SPA — ?dl asks the
+    // worker for the raw movie bytes instead
+    if (/^\/\d{4}-[a-z0-9]{4,16}\/?$/i.test(new URL(url).pathname) && !/[?&]dl\b/.test(url)) url += (url.includes('?') ? '&' : '?') + 'dl';
     let buf;
     try {
       const res = await fetch(url);

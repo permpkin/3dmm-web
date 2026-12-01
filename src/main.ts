@@ -115,12 +115,14 @@ if (queryParams.has('menu')) setTimeout(OptionsEasel.show, 600);
 // on success; on failure we fall back to the normal boot and show the error
 // after the splash.
 let bootComplete = false, bootError = null;
-// share links — watch.3dmm.app/<MMYY-id> serves this SPA; the path maps to
-// the raw bytes at /dl/<key>, loaded like any other remote movie
+// share links — watch.3dmm.app/<MMYY-id> serves this SPA; the app fetches the
+// movie bytes from the same path + ?dl. Shares play in theatre/embed mode by
+// default and never overwrite the working doc (cacheDoc off — a shared movie
+// is for watching, not editing into the local doc).
 const shareKey = location.pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i)?.[1];
-const remoteMovie = queryParams.get('3mm') ?? (shareKey ? `/dl/${shareKey}` : null);
+const remoteMovie = queryParams.get('3mm') ?? (shareKey ? `${location.pathname}?dl` : null);
 if (remoteMovie) {
-  bootError = await movieDocument.openMovieUrl(remoteMovie); // a loaded remote movie becomes the working doc (tracks movie_open_url itself)
+  bootError = await movieDocument.openMovieUrl(remoteMovie, !shareKey); // a loaded remote movie becomes the working doc — unless it came via a share link
   bootComplete = !bootError;
   if (bootError) telemetry.error(new Error(bootError), { op: 'openMovieUrl' });
 }
@@ -143,7 +145,7 @@ if (!bootComplete) movieDocument.newMovie(); // straight to the editor — no me
 telemetry.track('app_boot', { restored: bootComplete, scenes: appState.moviePlayer?.movie.scenes.length ?? 0 });
 bootView.done();
 [bootError, ...expansionPacks.packNotes].filter(Boolean).forEach((n, i) => setTimeout(() => toastHost.show(n), 400 + i * 3400)); // toasts after the splash fades
-const bootMode = queryParams.get('mode');
+const bootMode = queryParams.get('mode') ?? (shareKey ? 'theatre' : null); // share links default to the cinema view
 telemetry.track('mode_enter', { mode: bootMode || 'studio' });
 if (bootMode === 'theatre' || bootMode === 'embed') { // cinema/embed views instead of the editor (works for the autosaved doc too, so the studio's theatre link can open it)
   (bootMode === 'theatre' ? TheatreView.enter : EmbedView.enter)();

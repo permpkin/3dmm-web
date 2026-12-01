@@ -164,8 +164,11 @@
   },
   "share": {
     "title": "share",
-    "cloudDesc": "save this movie to the cloud and get a link anyone can open. cloud links only stay live for 30 days — after that the file is deleted automatically.",
+    "cloudDesc": "save this movie to the cloud and get a link anyone can open to watch or embed. cloud links only stay live for 30 days — after that the file is deleted automatically.",
     "save": "save to cloud",
+    "embed": "embed link — screen-only view, for iframes",
+    "startAt": "start at scene {scene} frame {frame}",
+    "incOpts": "include my graphics settings",
     "saving": "uploading…",
     "ready": "link ready — it stays live for 30 days, then expires.",
     "expiry": "cloud links expire 30 days after upload; the file is then deleted automatically. share the file directly if it needs to live longer.",

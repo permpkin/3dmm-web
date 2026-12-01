@@ -216,7 +216,8 @@ class ExpansionPacks {
    *  'file' entries are the URL itself. `sub(0..1)` reports progress into
    *  the boot bar segment. */
   _fetchItems = async (entry, sub?) => {
-    if (entry.spec?.startsWith('local:')) { // dropped files — the payload lives in IDB, no fetch
+    if (entry.spec?.startsWith('local:')) { // dropped files — the payload lives in IDB (or in memory for session-only records), no fetch
+      if (entry.items?.length) { sub?.(0.9); return entry.items; }
       const items = await addonFiles.get(entry.spec.slice(6));
       if (!items?.length) throw new AddonImportError('local', localizer.translate('addon.errLocal'));
       entry.bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
@@ -513,23 +514,26 @@ class ExpansionPacks {
   };
 
   /** Import a pack folder from a movie zip bundle — the `file` marker
-   *  (zip name : folder) lets _importLocal dedupe re-opens. */
-  importBundle = async (name, file, items) => this._importLocal(name, 'pack', file, items);
+   *  (zip name : folder) lets _importLocal dedupe re-opens. `session` marks
+   *  the record 'url'-sourced: share-link views (cacheDoc off) apply the
+   *  addons to watch but never persist them to localStorage/IDB. */
+  importBundle = async (name, file, items, session = false) => this._importLocal(name, 'pack', file, items, undefined, session);
 
   /** Register a local-payload addon — items persist in IDB under the
    *  `local:<id>` spec so boot/enable resolve through _fetchItems like a
-   *  stored URL addon. Shared by importFiles' archive/folder paths. A drop
+   *  stored URL addon; `session` records keep items in memory only and skip
+   *  persistence entirely. Shared by importFiles' archive/folder paths. A drop
    *  whose `file` marker + total size matches an installed addon dedupes —
    *  it re-enables rather than stacking a second copy. */
-  _importLocal = async (name, type, file, items, progress?) => {
+  _importLocal = async (name, type, file, items, progress?, session = false) => {
     const bytes = items.reduce((n, it) => n + (it?.bytes?.length || 0), 0);
     const dup = this.addons.find((a) => a.file === file && a.bytes === bytes);
     if (dup) { if (!dup.enabled) await this.setEnabled(dup, true); return dup; }
     const id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    const addon: any = { type, spec: `local:${id}`, name, file, enabled: true, source: 'stored', failed: false };
+    const addon: any = { type, spec: `local:${id}`, name, file, enabled: true, source: session ? 'url' : 'stored', failed: false };
     addon.items = items;
     addon.bytes = bytes;
-    await addonFiles.put(id, items);
+    if (!session) await addonFiles.put(id, items);
     this._apply(addon, (f) => progress?.(0.8 + f * 0.2));
     this.addons.push(addon);
     this._persist();
