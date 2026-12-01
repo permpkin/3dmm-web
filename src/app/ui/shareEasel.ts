@@ -44,8 +44,12 @@ class CopyButton extends TextButton {
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + 3, ty + 3); ctx.lineTo(tx + 8, ty - 4); ctx.stroke();
   }
 }
-const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV && typeof location !== 'undefined' ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
-const API_BASE = (import.meta as any).env?.VITE_SHARE_API ?? ((import.meta as any).env?.DEV ? '' : 'https://api.3dmm.app'); // dev falls back to the vite proxy; prod talks to the api subdomain
+// VITE_SHARE_* overrides only apply in dev builds (vite dev / --mode development)
+// — a production build always uses the real hosts, so dev vars in .env can
+// never leak into the deployed bundle.
+const DEV = !!(import.meta as any).env?.DEV;
+const SHARE_BASE = DEV ? ((import.meta as any).env?.VITE_SHARE_BASE || (typeof location !== 'undefined' ? location.origin : '')) : 'https://watch.3dmm.app'; // dev links stay on the dev origin — local keys only exist in local R2
+const API_BASE = DEV ? ((import.meta as any).env?.VITE_SHARE_API ?? '') : 'https://api.3dmm.app'; // dev falls back to the vite proxy; prod talks to the api subdomain
 const MAX_MB = 5; // the worker's upload cap — refuse before POSTing
 
 /** Scratch ctx for measuring wrap heights before an element exists. */

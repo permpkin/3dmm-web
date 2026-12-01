@@ -6,6 +6,7 @@
 # retention window. TOML, not .jsonc — build images on wrangler <3.91 don't
 # read the JSON formats.
 name = "3dmm-web"
+account_id = "da4ad6279fd8169b85d0dfa735979a2f" # '3D Movie Maker' account (owns the 3dmm.app zone)
 compatibility_date = "2025-10-01"
 workers_dev = false # serve only on the custom domains, not *.workers.dev
 main = "worker/index.ts"
