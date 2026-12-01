@@ -1,11 +1,38 @@
-# Cloudflare deploy config — static assets only, built by `npm run build` into dist/.
-# No worker script (no `main`); `assets` alone hosts the site on the Workers
-# platform (which Cloudflare Pages now deploys through). TOML, not .jsonc —
-# build images on wrangler <3.91 don't read the JSON formats.
+# Cloudflare deploy config — static assets plus the share worker
+# (worker/index.ts), built by `npm run build` into dist/. The worker serves
+# the SPA on both domains and backs cloud sharing: POST /api/movies stores
+# the upload in R2 under a 'MMYY-<id>' key, watch.3dmm.app/<key> serves the
+# app against it, and a daily cron deletes objects past the 30-day
+# retention window. TOML, not .jsonc — build images on wrangler <3.91 don't
+# read the JSON formats.
 name = "3dmm-web"
 compatibility_date = "2025-10-01"
-workers_dev = false # serve only on the custom domain (3dmm.app), not *.workers.dev
+workers_dev = false # serve only on the custom domains, not *.workers.dev
+main = "worker/index.ts"
+
+# Both domains hit the same worker — watch.3dmm.app needs DNS + a zone on
+# the account; custom_domain handles the certs/binding on deploy.
+routes = [
+  { pattern = "3dmm.app", custom_domain = true },
+  { pattern = "watch.3dmm.app", custom_domain = true },
+]
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
+
+[[r2_buckets]]
+binding = "MOVIES"
+bucket_name = "3dmm-movies"
+
+[[durable_objects.bindings]]
+name = "SHARE_CACHE"
+class_name = "ShareCache"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["ShareCache"]
+
+[triggers]
+crons = ["15 4 * * *"] # daily 30-day retention sweep over MOVIES

@@ -16,7 +16,7 @@ export class BootSequence {
   };
 
   /** Texture manifest fetch — resolves the manifest JSON or null. */
-  manifestPromise = fetch(`${baseUrl}manifest.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  manifestPromise = fetch(`${baseUrl}manifest.json`).then((r) => (r.ok ? r.json<any>() : null)).catch(() => null);
 
   miscTickCount = 0;
   miscSegment = bootView.segment(0.08);

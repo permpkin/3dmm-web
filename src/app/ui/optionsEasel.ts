@@ -18,9 +18,9 @@ import { TextLink, TextElement, TextField } from './widgets.ts';
 import { telemetry } from '../telemetry.ts';
 import { version } from '../../../package.json';
 
-const PW = 380, ROW_H = 19, CAT_H = 15;
+export const PW = 380, ROW_H = 19, CAT_H = 15;
 /** Inner left/right inset for tab-view content (rows, fields, rules). */
-const PAD = 2;
+export const PAD = 2;
 const TABS = ['addons', 'graphics', 'about'];
 const REPO = 'https://github.com/permpkin/3dmm-web';
 
@@ -38,7 +38,7 @@ const apply = (key, v) => {
 
 /** Panel background — the picker plate: dark fill, outer shadow + inner
  *  highlight, and a title strip. */
-class PanelPlate extends Element {
+export class PanelPlate extends Element {
   constructor(x, y, w, h, title) { super(x, y, w, h); this.title = title; this.pickable = false; }
   /** Paint the plate: drop shadow, beveled frame, title. */
   draw(ctx) {
@@ -83,7 +83,7 @@ class TabChip extends Element {
 
 /** Text action button — the same beveled chip style as TabChip but for
  *  actions (import, on/off toggle, remove). */
-class TextButton extends Element {
+export class TextButton extends Element {
   constructor(text, x, y, w, h, onClick, { size = 11, color = '#d8d8dc' } = {}) {
     super(x, y, w, h);
     this.text = text; this.action = onClick; this.size = size; this.color = color;
@@ -107,7 +107,7 @@ class TextButton extends Element {
 }
 
 /** Category header — dimmed small-caps text, not interactive. */
-class CatRow extends Element {
+export class CatRow extends Element {
   constructor(cat, x, y, w) { super(x, y, w, CAT_H); this.cat = cat; this.pickable = false; }
   /** Paint the label. */
   draw(ctx) {
@@ -468,7 +468,7 @@ class DepsDialog extends EaselView {
 }
 
 /** Divider rule between the inline import form and the addon list. */
-class Divider extends Element {
+export class Divider extends Element {
   constructor(y, w) { super(0, y, w, 8); this.pickable = false; }
   /** Paint the rule. */
   draw(ctx) {

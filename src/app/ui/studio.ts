@@ -19,6 +19,7 @@ import { talentBook } from './talentBook.ts';
 import { AssetBrowserView } from './assetBrowser.ts';
 import { modalSlot } from './modal.ts';
 import { OptionsEasel } from './optionsEasel.ts';
+import { ShareEasel } from './shareEasel.ts';
 import { ListenerEasel, ActionBrowser, SpletterEasel, CostumeEasel, SorterEasel, WordsDialog } from './easels.ts';
 import { localizer } from '../localization.ts';
 import { View, uiRoot, UI_WIDTH, UI_HEIGHT } from './root.ts';
@@ -689,7 +690,7 @@ export class StudioView extends View {
     ccp: () => toggleCameraPopup(),
     port: () => togglePortalPopup(),
     book: () => OptionsEasel.show(),
-    map: () => { uiSounds.play('sectool'); window.open('https://github.com/permpkin/3dmm-web', '_blank'); },
+    map: () => { uiSounds.play('sectool'); ShareEasel.show(); },
   };
   for (const [id, up, dn, x, y, w, h] of STUDIO_BTNS) {
     const b = new StudioButton(up, dn, x, y, w, h, ACTIONS[id] ? () => ACTIONS[id]() : null, TIP_IDS.has(id) ? id : null);
@@ -763,17 +764,16 @@ const cameraPopupCells = [];
   /** Toggle the cut/copy/paste popup (the bottom chrome "ccp" button). */
   const toggleCameraPopup = () => setCameraPopup(!cameraPopupBg.visible);
 
-  // Portfolio popup — a 112x208 drop-down at (477,198) with four 112x52
-  // cells: new / open / save / save-as.
-  const portalPopupBg = new ImageElement('p1par', 477, 198, 112, 208);
+  // Portfolio popup — a 112x156 drop-down at (477,250) with three 112x52
+  // cells: new / open / save-as.
+  const portalPopupBg = new ImageElement('p1par', 477, 250, 112, 156);
   portalPopupBg.visible = false; portalPopupBg.pickable = false;
     V.add(portalPopupBg);
 const portalPopupCells = [];
   const portalPopup = ({ name: 'portal', elements: [portalPopupBg], toggle: null } as {name:string,elements:any[],toggle:any});
   for (const [up, dn, y, snd, fn] of ([
-    ['p1new', 'p1news', 198, 'fnew', () => movieDocument.newMovie()],        // new movie
-    ['p1open', 'p1openc', 250, 'pfopen', () => movieDocument.openMovieFile()], // open movie file
-    ['p1save', 'p1saves', 302, 'fsave', () => movieDocument.saveMovie()],     // save movie
+    ['p1new', 'p1news', 250, 'fnew', () => movieDocument.newMovie()],        // new movie
+    ['p1open', 'p1openc', 302, 'pfopen', () => movieDocument.openMovieFile()], // open movie file
     ['p1svas', 'p1svass', 354, 'fsaveas', () => movieDocument.saveMovie(true)], // save movie as
   ] as [string,string,number,string,() => void][])) {
     const b = new StudioButton(up, dn, 477, y, 112, 52, () => { setPortalPopup(false); fn(); }); // close the popup, then run the command

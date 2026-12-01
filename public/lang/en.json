@@ -55,7 +55,9 @@
     "tabGraphics": "graphics",
     "tabAddons": "addons",
     "tabAbout": "about",
-    "wireframe": "wireframe"
+    "wireframe": "wireframe",
+    "shareCloud": "cloud link",
+    "shareDirect": "original link"
   },
   "addon": {
     "empty": "no addons installed",
@@ -159,5 +161,18 @@
   },
   "sort": {
     "unnamed": "scene {n}"
+  },
+  "share": {
+    "title": "share",
+    "cloudDesc": "save this movie to the cloud and get a link anyone can open. cloud links only stay live for 30 days — after that the file is deleted automatically.",
+    "save": "save to cloud",
+    "saving": "uploading…",
+    "ready": "link ready — it stays live for 30 days, then expires.",
+    "expiry": "cloud links expire 30 days after upload; the file is then deleted automatically. share the file directly if it needs to live longer.",
+    "failed": "couldn't upload — {err}",
+    "directDesc": "this movie already lives at a link — share it directly. no expiry here, but the link only works while that file stays up.",
+    "copy": "copy",
+    "copied": "link copied",
+    "copyManual": "couldn't copy — the link is selected, press ctrl+c"
   }
 }

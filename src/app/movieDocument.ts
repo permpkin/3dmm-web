@@ -275,33 +275,38 @@ class MovieDocument {
   /** Run `job` with the wait cursor up — long parse/serialize spans. */
   async _busy(job) { cursorManager.setOverride(CURSORS.wait); cursorManager.apply(null); try { return await job(); } finally { cursorManager.setOverride(null); cursorManager.reset(); } }
 
+  /** Serialize the movie + enabled non-bundled addons into shareable bytes —
+   *  the .3mm alone, or a zip bundle (movie at root, addons under
+   *  'addons/<name>/') when addon content is in use. Same payload as
+   *  saveMovie; used by save and the cloud-share upload. */
+  bundleBytes = () => {
+    const movieName = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
+    const movieBytes = telemetry.span('movie_serialize', () => this.movieBytes());
+    const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length);
+    if (!saves.length) return { bytes: movieBytes, name: movieName, zipped: 0 };
+    const files: any = { [movieName]: movieBytes }, used = new Set();
+    for (const a of saves) {
+      let dir = (a.name || 'addon').replace(/[\\/:*?"<>|]/g, '_') || 'addon';
+      while (used.has(dir)) dir += '_';
+      used.add(dir);
+      const dirFiles = new Set(); // same-name items keep both — suffix before the extension
+      for (const it of a.items) {
+        if (!it?.bytes?.length) continue;
+        let k = it.base;
+        while (dirFiles.has(k)) k = k.replace(/(\.[^.]+)?$/, `_${dirFiles.size}$1`);
+        dirFiles.add(k);
+        files[`addons/${dir}/${k}`] = it.bytes;
+      }
+    }
+    return { bytes: zipSync(files), name: movieName.replace(/\.3mm$/i, '.zip'), zipped: saves.length };
+  };
+
   /** Save — to the remembered file handle when we have one (saveAs=false),
    *  else the save-file picker, else a download fallback. With enabled
    *  non-bundled addons the save becomes a zip bundle: the .3mm plus each
    *  addon's files under 'addons/<name>/' — openZip reads it back. */
   saveMovie = async (saveAs = false) => this._busy(async () => {
-    const movieName = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
-    const movieBytes = telemetry.span('movie_serialize', () => this.movieBytes());
-    const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length);
-    let bytes = movieBytes, name = movieName;
-    if (saves.length) {
-      const files: any = { [movieName]: movieBytes }, used = new Set();
-      for (const a of saves) {
-        let dir = (a.name || 'addon').replace(/[\\/:*?"<>|]/g, '_') || 'addon';
-        while (used.has(dir)) dir += '_';
-        used.add(dir);
-        const dirFiles = new Set(); // same-name items keep both — suffix before the extension
-        for (const it of a.items) {
-          if (!it?.bytes?.length) continue;
-          let k = it.base;
-          while (dirFiles.has(k)) k = k.replace(/(\.[^.]+)?$/, `_${dirFiles.size}$1`);
-          dirFiles.add(k);
-          files[`addons/${dir}/${k}`] = it.bytes;
-        }
-      }
-      bytes = zipSync(files);
-      name = movieName.replace(/\.3mm$/i, '.zip');
-    }
+    const { bytes, name, zipped } = this.bundleBytes();
     let via = 'handle';
     const ext = name.endsWith('.zip') ? '.zip' : '.3mm';
     try {
@@ -323,7 +328,7 @@ class MovieDocument {
         this.saveFileHandle = null;
       }
       toastHost.show(localizer.translate('doc.saved', { name: this.saveFileHandle?.name || name }));
-      telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped: saves.length });
+      telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped });
     } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); telemetry.error(e, { op: 'saveMovie', name }, bytes); } }
   });
 

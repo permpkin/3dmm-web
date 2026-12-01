@@ -26,6 +26,7 @@
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
+    "worker/**/*.ts",
     "vite.config.ts"
   ],
   "exclude": [

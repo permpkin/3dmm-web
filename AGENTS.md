@@ -23,6 +23,8 @@ fully disabled):
 - `VITE_SENTRY_DSN` — runtime error reporting (build-time, public; baked into the bundle)
 - `SENTRY_AUTH_TOKEN` — secret; enables the vite plugin's sourcemap upload on build
 - `SENTRY_ORG` / `SENTRY_PROJECT` — upload target, read by the plugin
+- `VITE_SHARE_API` — cloud-share upload endpoint (default same-origin `/api/movies`)
+- `VITE_SHARE_BASE` — displayed share-link host (default `https://watch.3dmm.app`)
 
 `app/telemetry.ts` is the single fan-out point — `track(action, data)`
 emits a Sentry breadcrumb (use snake_case names), `error()`
@@ -57,6 +59,8 @@ src/app/
     talentBook.ts  tooltips.ts  bootView.ts  theatre.ts  receiverView.ts  optionsDialog.ts
     textureCache.ts    `textureCache` singleton (image cache + decode prewarm)
     styles.ts          injectAppStyles() — all app CSS lives here (no style.css)
+worker/              Cloudflare worker — SPA on 3dmm.app + watch.3dmm.app,
+                       share uploads → R2 (30-day links), ShareCache DO, cron sweep
 src/engine/            chunky-file parse, library, player, sound (spessasynth MIDI)
 src/format/            .3mm/.3cn/.chk parsing + writing
 src/render/            three.js renderer (renders into #view)

@@ -115,7 +115,10 @@ if (queryParams.has('menu')) setTimeout(OptionsEasel.show, 600);
 // on success; on failure we fall back to the normal boot and show the error
 // after the splash.
 let bootComplete = false, bootError = null;
-const remoteMovie = queryParams.get('3mm');
+// share links — watch.3dmm.app/<MMYY-id> serves this SPA; the path maps to
+// the raw bytes at /dl/<key>, loaded like any other remote movie
+const shareKey = location.pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i)?.[1];
+const remoteMovie = queryParams.get('3mm') ?? (shareKey ? `/dl/${shareKey}` : null);
 if (remoteMovie) {
   bootError = await movieDocument.openMovieUrl(remoteMovie); // a loaded remote movie becomes the working doc (tracks movie_open_url itself)
   bootComplete = !bootError;
