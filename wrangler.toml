@@ -4,6 +4,7 @@
 # build images on wrangler <3.91 don't read the JSON formats.
 name = "3dmm-web"
 compatibility_date = "2025-10-01"
+workers_dev = false # serve only on the custom domain (3dmm.app), not *.workers.dev
 
 [assets]
 directory = "./dist"
