@@ -40,8 +40,14 @@ export default {
   },
   esbuild: { target: 'es2022' },
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
-  server: wranglerUp ? { // /api/movies is the worker's only route — run `npx wrangler dev` alongside for local uploads
-    proxy: { '/api/movies': 'http://localhost:8787' },
+  server: wranglerUp ? { // share worker — uploads via /api/movies, share links resolve their ?dl byte fetches the same way
+    proxy: {
+      '/api/movies': 'http://localhost:8787',
+      '^/\\d{4}-[a-z0-9]{4,16}': { // /<MMYY-id>?dl — the app's byte fetch for a share path
+        target: 'http://localhost:8787',
+        bypass: (req: any) => req.url?.includes('dl') ? undefined : req.url, // no ?dl -> vite serves the SPA like the worker does
+      },
+    },
   } : {},
   optimizeDeps: { rolldownOptions: { transform: { target: 'es2022' } } }, // dep pre-bundle target — esbuildOptions is deprecated under Rolldown
   plugins: [
