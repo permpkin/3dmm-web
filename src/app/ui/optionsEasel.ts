@@ -823,7 +823,7 @@ export class OptionsEasel extends EaselView {
     g.add(new TextElement('3DMM Web', 0, 34, g.w, 24, { size: 17 }));
     g.add(new TextElement(localizer.translate('ui.version', { version }), 0, 62, g.w, 16, { size: 11, color: '#9f9fa6' }));
     g.add(new TextElement(localizer.translate('about.tagline'), 0, 88, g.w, 32, { size: 10, color: '#8f8f96', bold: false }));
-    g.add(new TextLink(localizer.translate('about.changelog'), 0, 136, g.w, 18, () => window.open(`${REPO}/commits`, '_blank'), { align: 'center', color: '#7db4ff', size: 11 }));
+    g.add(new TextLink(localizer.translate('about.changelog'), 0, 136, g.w, 18, () => window.open(`${REPO}/blob/main/CHANGELOG.md`, '_blank'), { align: 'center', color: '#7db4ff', size: 11 }));
     g.add(new TextLink(localizer.translate('about.source'), 0, 158, g.w, 18, () => window.open(REPO, '_blank'), { align: 'center', color: '#7db4ff', size: 11 }));
     g.add(new TextButton(localizer.translate('about.clearCache'), (g.w - 110) / 2, 196, 110, 20, async () => {
       await expansionPacks.clearCache();

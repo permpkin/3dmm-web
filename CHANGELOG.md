@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 — 2026-12-01
+
+Cloud sharing + a proper embed mode:
+
+- Share a movie straight from the map screen — the share button opens an
+  easel that uploads the project (zip of the .3mm + only the addons it
+  references, 5mb cap) and gives back a watch.3dmm.app link plus a
+  copyable iframe embed snippet. Links live for 7 days, then the file is
+  deleted automatically
+- Share links open in a trimmed viewer: `?mode=theatre` for the full
+  player, `?mode=embed` for just the movie — cropped canvas, controls
+  only on hover, movie dims when paused, starts paused
+- The link can start playback at a chosen scene/frame and carry the
+  movie's graphics settings
+- Uploads are rate-limited per visitor — one at a time, five per day,
+  one live link (a new share replaces the old one)
+- Removed the volume slider from theatre/embed views and the smooth
+  playback option
+
+Behind the scenes: a Cloudflare Worker serves the app, the upload API on
+api.3dmm.app, the share links, and a daily cleanup sweep — uploads only
+answer to the app's own origins, and movie bytes only leave through the
+app's own fetch (no public download URL)
+
 ## 0.2.19 — 2026-11-28
 
 - Talent book text column repositioned — shifted right and narrowed
