@@ -263,6 +263,10 @@ export class SoundQueue {
     return this.uiBuffers.get(name);
   }
 
+  /** Kick a UI sound's fetch+decode in the background — uiSounds warms the
+   *  used set on the first gesture so clicks play instantly. */
+  warmUi(name) { if (this.enabled && this.ensure()) this._uiBuffer(name); }
+
   /** Play an interface sound — `loop: true` repeats until stopUi() (e.g. the
    *  rotate-tool drone while the button is held). No-op while muted or before
    *  the AudioContext exists (UI sounds only fire from gestures anyway). */

@@ -14,6 +14,7 @@ import { studioHost } from './app/ui/studio.ts';
 import { injectAppStyles } from './app/ui/styles.ts';
 import { textureCache } from './app/ui/textureCache.ts';
 import { tooltips } from './app/ui/tooltips.ts';
+import { cursorManager } from './app/ui/cursorManager.ts';
 // 3DMM Web — boot orchestrator. The app lives in src/app/ (state, resources,
 // editHistory, bootstrap, expansion packs, thumbnails, movieDocument,
 // playbackLoop, renderOptions, soundSources, edit/ mutations) and
@@ -155,3 +156,4 @@ soundSources.loadUserSounds();
 if (appState.moviePlayer && queryParams.get('scene')) { appState.moviePlayer.loadScene(+queryParams.get('scene')); playbackLoop.drawFrame(); }
 if (appState.moviePlayer?.scene && queryParams.get('frame')) { appState.moviePlayer.gotoFrame(appState.moviePlayer.scene.nfrmFirst + (+queryParams.get('frame')) - 1); playbackLoop.drawFrame(); }
 if (appState.moviePlayer && queryParams.has('play')) { appState.soundQueue.ensure(); playbackLoop.setPlaying(true); }
+cursorManager.prewarm(); // .cur fetch+decode+raster in the background — first hover doesn't flash the arrow

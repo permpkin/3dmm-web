@@ -27,9 +27,13 @@ export const CURSORS = {
   none:        { css: 'none' },                  // hidden
 } as const;
 
+/** Every spec built by cur() — prewarm() fetches+decodes+rasters them so a
+ *  first hover doesn't wait on a .cur download. */
+const curSpecs = new Set<CursorSpec>();
+
 /** Build a .cur spec with its authored hotspot — the form `Element.cursor`
  *  takes for tool cursors. */
-export const cur = (name: string, x = 0, y = 0): CursorSpec => ({ name, x, y });
+export const cur = (name: string, x = 0, y = 0): CursorSpec => { const s: CursorSpec = { name, x, y }; curSpecs.add(s); return s; };
 
 /** Decode a .cur (ICO-format) buffer into an RGBA canvas. Ships 1bpp and
  *  32bpp images; anything else returns null (caller falls back to url()). */
@@ -195,6 +199,17 @@ export class CursorManager {
 
   /** Drop element-derived state — pointer left the canvas or the stack emptied. */
   reset() { this.set(this.override); }
+
+  /** Kick fetch+decode+raster for every cursor the UI can show — the named
+   *  CURSORS assets plus the specs cur() registered at module load — so the
+   *  first hover doesn't flash the default arrow while a .cur downloads.
+   *  Safe before attach(): the decode cache still fills; css() just can't
+   *  size rasters yet. */
+  prewarm() {
+    const warm = (spec: CursorSpec) => { if (spec && 'name' in spec) { this._decode(spec.name); this.css(spec); } };
+    for (const spec of Object.values(CURSORS)) warm(spec);
+    for (const spec of curSpecs) warm(spec);
+  }
 }
 
 export const cursorManager = new CursorManager();

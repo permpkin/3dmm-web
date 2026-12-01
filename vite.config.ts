@@ -33,6 +33,9 @@ export default {
   },
   esbuild: { target: 'es2022' },
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
+  server: { // /api hits the share worker — run `npx wrangler dev` alongside for local uploads
+    proxy: { '/api': 'http://localhost:8787' },
+  },
   optimizeDeps: { esbuildOptions: { target: 'es2022' } },
   plugins: [
   // source-map upload — org/project/token all come from SENTRY_* env vars;
