@@ -148,7 +148,8 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    const apiHost = url.hostname === 'api.3dmm.app' || isLocal(request); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via the loopback check
+    const onApiHost = url.hostname === 'api.3dmm.app';
+    const apiHost = onApiHost || isLocal(request); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via the loopback check
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request) });
     if (request.method === 'POST' && path === '/upload' && apiHost) {
       // the API answers only to the app's own origins — browsers send
@@ -157,6 +158,7 @@ export default {
       return uploadMovie(request, env, ctx);
     }
     if (request.method === 'GET' && path === '/health') return json({ ok: true, app: '3dmm-share' }, 200, request); // health stays ungated — the dev probe hits it on localhost
+    if (onApiHost) return new Response('not found', { status: 404 }); // api.3dmm.app serves the API only — no SPA, no share paths
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];
