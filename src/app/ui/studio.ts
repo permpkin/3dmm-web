@@ -694,6 +694,7 @@ export class StudioView extends View {
   };
   for (const [id, up, dn, x, y, w, h] of STUDIO_BTNS) {
     const b = new StudioButton(up, dn, x, y, w, h, ACTIONS[id] ? () => ACTIONS[id]() : null, TIP_IDS.has(id) ? id : null);
+    if (id === 'map' && !appState.moviePlayer?.scene) { b.enabled = false; b.cursor = CURSORS.notAllowed; } // share needs a movie — syncToolState keeps this current
     b.syncFace = () => { b.faceOverride = null; b.dirty(); };
     V.add(b); namedElements['stb_' + id] = b;
   }
@@ -771,12 +772,14 @@ const cameraPopupCells = [];
     V.add(portalPopupBg);
 const portalPopupCells = [];
   const portalPopup = ({ name: 'portal', elements: [portalPopupBg], toggle: null } as {name:string,elements:any[],toggle:any});
+  let saveAsBtn: any = null; // gated by syncToolState — nothing to save before the first scene
   for (const [up, dn, y, snd, fn] of ([
     ['p1new', 'p1news', 250, 'fnew', () => movieDocument.newMovie()],        // new movie
     ['p1open', 'p1openc', 302, 'pfopen', () => movieDocument.openMovieFile()], // open movie file
     ['p1svas', 'p1svass', 354, 'fsaveas', () => movieDocument.saveMovie(true)], // save movie as
   ] as [string,string,number,string,() => void][])) {
     const b = new StudioButton(up, dn, 477, y, 112, 52, () => { setPortalPopup(false); fn(); }); // close the popup, then run the command
+    if (up === 'p1svas') { saveAsBtn = b; if (!appState.moviePlayer?.scene) { b.enabled = false; b.cursor = CURSORS.notAllowed; } }
     b.clickSound = snd;
     b.visible = false; b.popup = portalPopup;
     portalPopupCells.push(b); portalPopup.elements.push(b);
@@ -1311,6 +1314,9 @@ const scrollPopupCells = [];
   appState.editorTools.syncToolState = () => {
     const noScene = !appState.moviePlayer?.scene;
     for (const image of stripLids) { image.visible = noScene; image.dirty(); }
+    for (const b of [namedElements.stb_map, saveAsBtn]) { // share/save-as need a movie — grey face + cross cursor + error blip on click
+      if (b) { b.enabled = !noScene; b.cursor = noScene ? CURSORS.notAllowed : CURSORS.pointer; b.dirty(); }
+    }
     for (const tab of TOOLBAR_DEFS) {
       if (tab.id === 'scenes') continue;
       tab.locked = noScene;

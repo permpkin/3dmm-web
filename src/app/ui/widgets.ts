@@ -5,6 +5,7 @@ import { CURSORS } from './cursorManager.ts';
 import { textureCache } from './textureCache.ts';
 import { elementById } from '../resources.ts';
 import { localizer } from '../localization.ts';
+import { uiSounds } from './uiSounds.ts';
 import { uiRoot, UI_WIDTH, UI_HEIGHT } from './root.ts';
 
 /** Draws a texture by name, fit/contain/cover into its rect. */
@@ -119,14 +120,18 @@ export class StudioButton extends Element {
     if (!textureCache.isReady(image)) return;
     ctx.save();
     ctx.globalAlpha *= this.alpha;
-    if (this.dim && ctx.filter !== undefined) ctx.filter = 'brightness(.6)';
+    if (ctx.filter !== undefined) { // disabled faces lose their color; dim stacks on top
+      const f = `${!this.enabled ? 'grayscale(1) ' : ''}${this.dim ? 'brightness(.6)' : ''}`.trim();
+      if (f) ctx.filter = f;
+    }
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(image, 0, 0, this.w, this.h);
     ctx.restore();
   }
-  /** Press — disabled buttons swallow the click (return true). */
+  /** Press — disabled buttons swallow the click with the illegal-click error
+   *  blip (return true). */
   onPointerDown() {
-    if (!this.enabled) return true;
+    if (!this.enabled) { uiSounds.play('ilglclk'); return true; }
     this.classSet.add('down'); this.syncFace(); this.dirty();
   }
   /** Release the press. */

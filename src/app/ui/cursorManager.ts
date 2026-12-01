@@ -23,6 +23,7 @@ export const CURSORS = {
   action:      { name: 'actions2', x: 0, y: 5 }, // kcrsActionBrowser — the action tool wand
   wait:        { name: 'wait', x: 7, y: 7 },     // busy during long operations
   crosshair:   { css: 'crosshair' },             // pending actor/prop placement
+  notAllowed:  { css: 'not-allowed' },           // kcrsCross — disabled commands (no scene yet)
   none:        { css: 'none' },                  // hidden
 } as const;
 
