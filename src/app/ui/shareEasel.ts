@@ -20,7 +20,7 @@ import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 const FONT = `'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
 const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || ((import.meta as any).env?.DEV && typeof location !== 'undefined' ? location.origin : 'https://watch.3dmm.app'); // dev links stay on the dev origin — local keys only exist in local R2
 const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
-const MAX_MB = 25; // the worker's upload cap — refuse before POSTing
+const MAX_MB = 5; // the worker's upload cap — refuse before POSTing
 
 /** Scratch ctx for measuring wrap heights before an element exists. */
 const scratch = document.createElement('canvas').getContext('2d');
