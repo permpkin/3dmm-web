@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.18 — 2026-11-28
+
+- Talent book now shows the real actor bios — the open-source snapshot's
+  bio pages still held "text to come" placeholders, but the shipped game
+  had a real Background paragraph + Dream Roles list for each of the 40
+  actors. Transcribed from the retail portfolios — source:
+  https://3dmm.miraheze.org/wiki/Portfolios — and rendered under bold
+  section headers in the page's text column, replacing the nine
+  hand-written blurbs
+
 ## 0.2.17 — 2026-11-28
 
 - Fixed bulk addon drops doing nothing — a dropped zip of mods (e.g. 16
