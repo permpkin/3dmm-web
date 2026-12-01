@@ -1,8 +1,8 @@
 // base './' keeps built asset URLs relative so the SPA works under any
 // mount point (e.g. a GitHub Pages project site at /<user>.github.io/<repo>/)
-import { createReadStream, statSync, readdirSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync, readdirSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { name as pkgName, version as pkgVersion } from './package.json';
+const { name: pkgName, version: pkgVersion } = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 import { visualizer } from 'rollup-plugin-visualizer';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
@@ -36,7 +36,7 @@ export default {
   server: { // /api hits the share worker — run `npx wrangler dev` alongside for local uploads
     proxy: { '/api': 'http://localhost:8787' },
   },
-  optimizeDeps: { esbuildOptions: { target: 'es2022' } },
+  optimizeDeps: { rolldownOptions: { transform: { target: 'es2022' } } }, // dep pre-bundle target — esbuildOptions is deprecated under Rolldown
   plugins: [
   // source-map upload — org/project/token all come from SENTRY_* env vars;
   // skipped entirely when SENTRY_AUTH_TOKEN isn't set (plain OSS builds)
