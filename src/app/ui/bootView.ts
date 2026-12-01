@@ -17,10 +17,21 @@ class BootView extends View {
     this.caption = '';
     this.artEl = new class extends Element {
       constructor() { super(0, 0, UI_WIDTH, UI_HEIGHT); this.pickable = false; }
-      /** Paint the splash art cover-fit (placeholder text while it decodes). */
+      /** Paint the splash art cover-fit (placeholder text while it decodes);
+       *  embed mode draws the black-on-white logo just above the bar. */
       draw(ctx) {
+        const r = this._root;
+        if (r.embed) {
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, this.w, this.h);
+          const image = textureCache.image('embed-logo', () => r.invalidate());
+          if (!textureCache.isReady(image)) return;
+          const s = Math.min(1, (this.w - 80) / image.naturalWidth, 280 / image.naturalHeight);
+          const w = image.naturalWidth * s, h = image.naturalHeight * s;
+          ctx.drawImage(image, (this.w - w) / 2, 330 - h, w, h); // bottom edge 16px above the bar
+          return;
+        }
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, this.w, this.h);
-        const image = textureCache.image(this._root.art, () => this._root.invalidate());
+        const image = textureCache.image(r.art, () => r.invalidate());
         if (!textureCache.isReady(image)) { // text placeholder until the art lands
           ctx.fillStyle = '#ccc'; ctx.font = '20px sans-serif'; ctx.textAlign = 'center';
           ctx.fillText('loading...', this.w / 2, this.h / 2);
