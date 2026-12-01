@@ -228,6 +228,12 @@ export class ShareEasel extends EaselView {
     xhr.onload = () => {
       try {
         if (xhr.status === 413) { done(localizer.translate('share.tooLarge')); telemetry.track('movie_share_failed', { err: 'too_large', bytes: bytes.length }); return; }
+        if (xhr.status === 429) { // per-IP limits — 'limit' = 5/day, 'busy' = upload already in flight
+          const why = JSON.parse(xhr.responseText || '{}').error;
+          done(localizer.translate(why === 'busy' ? 'share.busy' : 'share.dailyLimit'));
+          telemetry.track('movie_share_failed', { err: why || 'limit' });
+          return;
+        }
         if (xhr.status !== 200) throw new Error(`server said ${xhr.status}`);
         const { key } = JSON.parse(xhr.responseText);
         this._key = key;

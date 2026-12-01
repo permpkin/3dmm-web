@@ -172,8 +172,10 @@
     "copyLink": "copy link",
     "copied": "link copied",
     "copyManual": "couldn't copy — the link is selected, press ctrl+c",
-    "expiry": "share links expire 30 days after upload; the file is then deleted automatically. share the file directly if it needs to live longer.",
+    "expiry": "share links expire 30 days after upload; uploading again replaces your previous link. share the file directly if it needs to live longer.",
     "failed": "couldn't upload — {err}",
-    "tooLarge": "this movie is too large to share — the upload limit is 25mb"
+    "tooLarge": "this movie is too large to share — the upload limit is 25mb",
+    "dailyLimit": "daily share limit reached — 5 uploads per day",
+    "busy": "an upload is already in progress — try again in a moment"
   }
 }

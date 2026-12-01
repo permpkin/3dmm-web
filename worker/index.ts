@@ -13,11 +13,15 @@
 //   scheduled (daily cron)  delete R2 objects older than 30 days
 //
 // Retention is 30 days by design — links are for sharing, not hosting.
+// Uploads are rate-limited per client IP (CF-Connecting-IP) through the
+// RateLimiter DO: one upload in flight, five uploads/day, and at most one
+// live file — a new upload replaces (deletes) the previous link.
 
 interface Env {
   ASSETS: Fetcher;
   MOVIES: R2Bucket;
   SHARE_CACHE: DurableObjectNamespace;
+  RATE_LIMIT: DurableObjectNamespace;
 }
 
 const MAX_BYTES = 25 * 1024 * 1024; // movies + bundled addons stay small — 25MB cap keeps abuse bounded
@@ -48,8 +52,11 @@ const plausible = (mm: string) => {
   return alive.includes(mm);
 };
 
-/** POST /api/movies — validate + store the movie bytes under a fresh key. */
-async function uploadMovie(request: Request, env: Env): Promise<Response> {
+/** POST /api/movies — validate + store the movie bytes under a fresh key.
+ *  Per-IP rate limiting runs through the RateLimiter DO: reserve() gates
+ *  in-flight uploads and the 5/day counter, commit() records the key — and
+ *  the previous live file gets deleted so each user keeps one link max. */
+async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const len = Number(request.headers.get('content-length') || 0);
   if (!len || len > MAX_BYTES) return json({ error: 'too_large' }, 413);
   const body = await request.arrayBuffer();
@@ -58,15 +65,30 @@ async function uploadMovie(request: Request, env: Env): Promise<Response> {
   const chunky = String.fromCharCode(...b) === 'CHN2' || String.fromCharCode(...b) === '2NHC';
   const zip = b[0] === 0x50 && b[1] === 0x4b; // PK — a .zip movie bundle
   if (!chunky && !zip) return json({ error: 'bad_file' }, 415);
+
+  // gate the upload through the uploader's own DO instance — 'local' covers
+  // dev where CF-Connecting-IP doesn't exist
+  const ip = request.headers.get('cf-connecting-ip') || 'local';
+  const limiter = env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(ip));
+  const gate = await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>();
+  if (!gate.ok) return json({ error: gate.reason }, 429);
+
   const id = Array.from(crypto.getRandomValues(new Uint8Array(6)))
     .map((v) => '0123456789abcdefghijklmnopqrstuvwxyz'[v % 36]).join('');
   const key = `${mmyy()}-${id}`;
   const name = (request.headers.get('x-movie-name') || '').slice(0, 200);
-  await env.MOVIES.put(key, body, {
-    customMetadata: { name },
-    httpMetadata: { contentType: 'application/octet-stream' },
-  });
-  return json({ key });
+  try {
+    await env.MOVIES.put(key, body, {
+      customMetadata: { name },
+      httpMetadata: { contentType: 'application/octet-stream' },
+    });
+  } catch (e) {
+    ctx.waitUntil(limiter.fetch('https://rl/release', { method: 'POST' }).catch(() => {})); // un-hold the in-flight slot
+    throw e;
+  }
+  ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST', body: JSON.stringify({ key }) }).catch(() => {}));
+  if (gate.replace && gate.replace !== key) ctx.waitUntil(env.MOVIES.delete(gate.replace).catch(() => {})); // one live file per uploader
+  return json({ key, replaced: !!gate.replace });
 }
 
 /** GET /<key>?dl — the raw bytes for the SPA's own movie fetch. */
@@ -98,11 +120,11 @@ const gone = () => new Response(
   { status: 404, headers: { 'content-type': 'text/html', ...CORS } });
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
-    if (request.method === 'POST' && path === '/api/movies') return uploadMovie(request, env);
+    if (request.method === 'POST' && path === '/api/movies') return uploadMovie(request, env, ctx);
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];
@@ -144,5 +166,37 @@ export class ShareCache {
     this.cache.set(key, rec);
     if (this.cache.size > 10000) this.cache.clear(); // bound memory — re-checks are cheap
     return json(rec);
+  }
+}
+
+/** RateLimiter — one DO instance per uploader IP. Its storage record
+ *  {day, count, key, inFlight} serializes three rules atomically: a single
+ *  upload in flight (inFlight timestamps out after 2min so a crashed
+ *  request can't wedge the slot), five commits per UTC day, and one live
+ *  file — reserve() hands back the previous key so the worker can delete it. */
+export class RateLimiter {
+  state: DurableObjectState;
+  env: Env;
+  constructor(state: DurableObjectState, env: Env) { this.state = state; this.env = env; }
+
+  async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    const now = Date.now(), today = Math.floor(now / 86400000);
+    const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, key: null, inFlight: 0 };
+    if (rec.day !== today) { rec.day = today; rec.count = 0; rec.key = null; } // day rollover resets the counter AND the live-file slot — yesterday's key is dead anyway
+    let out: any = { ok: true };
+    if (path === '/reserve') {
+      if (now - (rec.inFlight || 0) < 120000) out = { ok: false, reason: 'busy' };
+      else if (rec.count >= 5) out = { ok: false, reason: 'limit' };
+      else { rec.inFlight = now; out = { ok: true, replace: rec.key }; }
+    } else if (path === '/commit') {
+      rec.inFlight = 0; rec.count += 1;
+      const { key } = await request.json<any>().catch(() => ({}));
+      if (key) rec.key = key;
+    } else if (path === '/release') {
+      rec.inFlight = 0;
+    } else return new Response('nope', { status: 404 });
+    await this.state.storage.put('rec', rec);
+    return json(out);
   }
 }

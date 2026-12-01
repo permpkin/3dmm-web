@@ -30,9 +30,17 @@ bucket_name = "3dmm-movies"
 name = "SHARE_CACHE"
 class_name = "ShareCache"
 
+[[durable_objects.bindings]]
+name = "RATE_LIMIT"
+class_name = "RateLimiter"
+
 [[migrations]]
 tag = "v1"
 new_classes = ["ShareCache"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RateLimiter"]
 
 [triggers]
 crons = ["15 4 * * *"] # daily 30-day retention sweep over MOVIES
