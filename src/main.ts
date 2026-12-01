@@ -10,6 +10,7 @@ import { soundSources} from './app/soundSources.ts';
 import { thumbnails } from './app/thumbnails.ts';
 import { OptionsEasel } from './app/ui/optionsEasel.ts';
 import { TheatreView, EmbedView } from './app/ui/theatre.ts';
+import { uiRoot } from './app/ui/root.ts';
 import { studioHost } from './app/ui/studio.ts';
 import { injectAppStyles } from './app/ui/styles.ts';
 import { textureCache } from './app/ui/textureCache.ts';
@@ -100,7 +101,7 @@ await localizer.initialize(); // the ?lang= dictionary loads before any UI strin
 studioHost.initialize();
 document.addEventListener('keydown', (e) => { // Space = play/pause in theatre/embed (the editor owns Space for textbox typing)
   if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (!document.getElementById('theatre') && !document.getElementById('embed')) return;
+  if (!(uiRoot.topView instanceof TheatreView) && !(uiRoot.topView instanceof EmbedView)) return;
   if (!appState.moviePlayer?.movie?.scenes.length) return;
   e.preventDefault();
   playbackLoop.setPlaying(!appState.playing);

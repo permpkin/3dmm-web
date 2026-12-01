@@ -95,29 +95,72 @@ export class TheatreView extends View {
   onExit() { appState.setModeSync(null); orientationPrompt.watch(false); }
 }
 
+/** Dim overlay over the movie strip — the paused state darkens the frame. */
+class Dim extends Element {
+  draw(ctx) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 0, this.w, this.h); }
+}
+
 export class EmbedView extends View {
   /** Swap the stack to the embed view. */
   static enter = () => uiRoot.replace(new EmbedView(), 'fade');
-  /** Build the screen+veil, volume, rewind/play, and the settings link. */
+  /** Build the screen+veil, dim, centred rewind/play, volume, settings — the
+   *  canvas is CSS-cropped to the movie strip and chrome hides until hover. */
   constructor() {
     super();
     this.interactive = true;
     this.screen = new MovieScreen(0, 60, UI_WIDTH, 360);    // 544:306 scaled to the 640-wide stage
     this.add(this.screen);
     this.add(new Veil(0, 60, UI_WIDTH, 360));
-    this.vol = makeVolumeSlider(14, 395, 12, 70);
+    this.dim = new Dim(0, 60, UI_WIDTH, 360); this.dim.pickable = false;
+    this.add(this.dim);
+    this.vol = makeVolumeSlider(16, 205, 12, 70);
     this.add(this.vol);
-    this.add(new ImageButton('threw', 'threwc', 556, 405, 30, 60, theatreRewind));
-    this.playB = new ImageButton(theatrePlayFace, null, 594, 405, 30, 60, theatreTogglePlay);
+    this.rewB = new ImageButton('threw', 'threwc', 286, 210, 30, 60, theatreRewind);
+    this.add(this.rewB);
+    this.playB = new ImageButton(theatrePlayFace, null, 324, 210, 30, 60, theatreTogglePlay);
     this.add(this.playB);
-    this.add(new TextLink(localizer.translate('ui.settings'), 4, 4, 60, 14, () => OptionsEasel.show()));
-    appState.setModeSync(() => { this.playB.sync(); this.invalidate(); });
+    this.settingsEl = new TextLink(localizer.translate('ui.settings'), 8, 66, 60, 14, () => OptionsEasel.show());
+    this.add(this.settingsEl);
+    this._hover = false;
+    this._enter = () => { this._hover = true; this._syncChrome(); };
+    this._leave = () => { this._hover = false; this._syncChrome(); };
+    appState.setModeSync(() => { this.playB.sync(); this._syncChrome(); });
     appState.modeSync?.();
   }
-  /** Push hook — first boot fades the screen in. */
-  onEnter() { this.screen.bootFade(); }
-  /** Pop hook — release mode-sync. */
-  onExit() { appState.setModeSync(null); }
+  /** Chrome visibility: paused → buttons opaque + dim; playing + hover →
+   *  buttons translucent; playing + no hover → nothing but the movie. */
+  _syncChrome = () => {
+    const paused = !appState.playing;
+    this.dim.visible = paused;
+    for (const b of [this.rewB, this.playB]) { b.visible = paused || this._hover; b.opacity = paused ? 1 : 0.45; b.dirty(); }
+    this.vol.visible = this.settingsEl.visible = this._hover;
+    this.invalidate();
+  };
+  /** Crop/restore the stage to the movie strip — #ui's middle rows fill a
+   *  640×360 box (pointer math reads the canvas rect, so it stays correct). */
+  _crop = (on) => {
+    const studio = document.getElementById('studio');
+    if (studio) studio.style.aspectRatio = on ? '640 / 360' : '';
+    for (const id of ['ui', 'uiMirror']) {
+      const c = document.getElementById(id);
+      if (c) { c.style.top = on ? '-16.667%' : ''; c.style.height = on ? '133.334%' : ''; }
+    }
+  };
+  /** Push hook — crop the stage, arm hover tracking, fade the screen in. */
+  onEnter() {
+    this._crop(true);
+    uiRoot.canvas.addEventListener('pointerenter', this._enter);
+    uiRoot.canvas.addEventListener('pointerleave', this._leave);
+    this.screen.bootFade();
+    this._syncChrome();
+  }
+  /** Pop hook — restore the stage, release hover tracking + mode-sync. */
+  onExit() {
+    this._crop(false);
+    uiRoot.canvas.removeEventListener('pointerenter', this._enter);
+    uiRoot.canvas.removeEventListener('pointerleave', this._leave);
+    appState.setModeSync(null);
+  }
 }
 
 // --- theatre / embed mode entry (?3mm=...&mode=theatre|embed) -----------------
