@@ -3,7 +3,9 @@
 // 3dmm-web worker — serves the SPA assets for both 3dmm.app and
 // watch.3dmm.app, plus the cloud-share API on top:
 //
-//   POST /api/movies        upload movie bytes (.zip bundle) -> R2,
+//   POST /upload            upload movie bytes (.zip bundle) -> R2 — the
+//                           API lives on api.3dmm.app, so there's no
+//                           /api/ prefix anywhere
 //                           returns { key } where key = 'MMYY-<random>'
 //   GET  /<MMYY-id>         the share link. A browser navigation gets the
 //                           SPA (the app then fetches the same path via
@@ -75,7 +77,7 @@ const isLocal = (request: Request) => {
   return !ip || ip === '::1' || ip.startsWith('127.');
 };
 
-/** POST /api/movies — app-origins only, validate + store the movie bytes
+/** POST /upload — app-origins only, validate + store the movie bytes
  *  under a fresh key. Per-IP rate limiting runs through the RateLimiter
  *  DO: reserve() gates in-flight uploads and the 5/day counter, commit()
  *  records the key — and the previous live file gets deleted so each
@@ -148,13 +150,13 @@ export default {
     const path = url.pathname;
     const apiHost = url.hostname === 'api.3dmm.app' || isLocal(request); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via the loopback check
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request) });
-    if (request.method === 'POST' && path === '/api/movies' && apiHost) {
+    if (request.method === 'POST' && path === '/upload' && apiHost) {
       // the API answers only to the app's own origins — browsers send
       // Origin on every POST fetch; local dev (no/loopback IP) is exempt
       if (!isLocal(request) && !appOrigin(request.headers.get('origin'))) return json({ error: 'forbidden' }, 403, request);
       return uploadMovie(request, env, ctx);
     }
-    if (request.method === 'GET' && path === '/api/health') return json({ ok: true, app: '3dmm-share' }, 200, request); // health stays ungated — the dev probe hits it on localhost
+    if (request.method === 'GET' && path === '/health') return json({ ok: true, app: '3dmm-share' }, 200, request); // health stays ungated — the dev probe hits it on localhost
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];

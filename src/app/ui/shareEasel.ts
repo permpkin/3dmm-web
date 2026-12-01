@@ -249,7 +249,7 @@ export class ShareEasel extends EaselView {
       this._relayout();
     };
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE}/api/movies`);
+    xhr.open('POST', `${API_BASE}/upload`);
     xhr.setRequestHeader('content-type', 'application/octet-stream');
     xhr.setRequestHeader('x-movie-name', name);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) { this._bar.value = e.loaded / e.total; this._bar.dirty(); } };

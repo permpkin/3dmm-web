@@ -20,7 +20,7 @@ const MIME = { '.json': 'application/json', '.png': 'image/png', '.cur': 'applic
 // The marker check still means a foreign project's wrangler dev on 8787
 // never gets the proxy.
 let wranglerOk = false;
-const probe = () => fetch('http://localhost:8787/api/health', { signal: AbortSignal.timeout(500) })
+const probe = () => fetch('http://localhost:8787/health', { signal: AbortSignal.timeout(500) })
   .then(async (r) => { wranglerOk = r.ok && (await r.json() as any).app === '3dmm-share'; })
   .catch(() => { wranglerOk = false; });
 await probe();
@@ -49,7 +49,7 @@ export default {
   define: { __BUNDLED_PACKAGES__: JSON.stringify(bundledPackages) },
   server: { // share worker — proxied only while the health flag says ours is up; otherwise requests fall to vite
     proxy: {
-      '/api/movies': { target: 'http://localhost:8787', bypass: (req: any) => wranglerOk ? undefined : req.url, configure: quiet503 },
+      '/upload': { target: 'http://localhost:8787', bypass: (req: any) => wranglerOk ? undefined : req.url, configure: quiet503 },
       '^/\\d{4}-[a-z0-9]{4,16}': { // /<MMYY-id> — fetch() (sec-fetch-mode: cors) gets bytes; navigations get the SPA
         target: 'http://localhost:8787',
         bypass: (req: any) => wranglerOk && req.headers?.['sec-fetch-mode'] === 'cors' ? undefined : req.url,

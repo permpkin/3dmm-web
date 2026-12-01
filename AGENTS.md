@@ -9,7 +9,7 @@ logical pixels, never percentages.
 ## Commands
 
 - `npm run dev` — Vite + `wrangler dev` together via concurrently (expansion
-  packs served from `/expansions`; `/api/movies` proxies to the local worker).
+  packs served from `/expansions`; `/upload` proxies to the local worker).
   `npm run dev:vite` is vite alone — no upload API.
 - `npm test` — Vitest (`test/*.test.ts`, node env)
 - `npx vite build` — production build (emits `index.html` + `receiver.html`)
@@ -25,7 +25,7 @@ fully disabled):
 - `VITE_SENTRY_DSN` — runtime error reporting (build-time, public; baked into the bundle)
 - `SENTRY_AUTH_TOKEN` — secret; enables the vite plugin's sourcemap upload on build
 - `SENTRY_ORG` / `SENTRY_PROJECT` — upload target, read by the plugin
-- `VITE_SHARE_API` — cloud-share upload endpoint (default same-origin `/api/movies`)
+- `VITE_SHARE_API` — cloud-share upload endpoint (default same-origin `/upload`, prod `https://api.3dmm.app`)
 - `VITE_SHARE_BASE` — displayed share-link host (default `https://watch.3dmm.app`)
 
 `app/telemetry.ts` is the single fan-out point — `track(action, data)`

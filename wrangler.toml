@@ -1,6 +1,6 @@
 # Cloudflare deploy config — static assets plus the share worker
 # (worker/index.ts), built by `npm run build` into dist/. The worker serves
-# the SPA on both domains and backs cloud sharing: POST /api/movies stores
+# the SPA on both domains and backs cloud sharing: POST api.3dmm.app/upload stores
 # the upload in R2 under a 'MMYY-<id>' key, watch.3dmm.app/<key> serves the
 # app against it, and a daily cron deletes objects past the 7-day
 # retention window. TOML, not .jsonc — build images on wrangler <3.91 don't
