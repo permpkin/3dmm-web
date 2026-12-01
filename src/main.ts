@@ -124,7 +124,6 @@ let bootComplete = false, bootError = null;
 // into the local doc).
 const shareKey = location.pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i)?.[1];
 const remoteMovie = queryParams.get('3mm') ?? (shareKey ? location.pathname : null);
-bootView.embed = queryParams.get('mode') === 'embed'; // embed boots on the white logo screen instead of the splash
 if (remoteMovie) {
   bootError = await movieDocument.openMovieUrl(remoteMovie, !shareKey); // a loaded remote movie becomes the working doc — unless it came via a share link
   bootComplete = !bootError;
