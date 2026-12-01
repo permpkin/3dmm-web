@@ -66,11 +66,13 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
   const zip = b[0] === 0x50 && b[1] === 0x4b; // PK — a .zip movie bundle
   if (!chunky && !zip) return json({ error: 'bad_file' }, 415);
 
-  // gate the upload through the uploader's own DO instance — 'local' covers
-  // dev where CF-Connecting-IP doesn't exist
-  const ip = request.headers.get('cf-connecting-ip') || 'local';
-  const limiter = env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(ip));
-  const gate = await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>();
+  // gate the upload through the uploader's own DO instance — loopback/no
+  // header (wrangler dev, vite proxy) skips the limits entirely; spoof the
+  // header (curl -H 'cf-connecting-ip: 1.2.3.4') to test them
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  const local = !ip || ip === '::1' || ip.startsWith('127.');
+  const limiter = local ? null : env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(ip));
+  const gate = limiter ? await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>() : { ok: true };
   if (!gate.ok) return json({ error: gate.reason }, 429);
 
   const id = Array.from(crypto.getRandomValues(new Uint8Array(6)))
@@ -83,10 +85,10 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
       httpMetadata: { contentType: 'application/octet-stream' },
     });
   } catch (e) {
-    ctx.waitUntil(limiter.fetch('https://rl/release', { method: 'POST' }).catch(() => {})); // un-hold the in-flight slot
+    if (limiter) ctx.waitUntil(limiter.fetch('https://rl/release', { method: 'POST' }).catch(() => {})); // un-hold the in-flight slot
     throw e;
   }
-  ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST', body: JSON.stringify({ key }) }).catch(() => {}));
+  if (limiter) ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST', body: JSON.stringify({ key }) }).catch(() => {}));
   if (gate.replace && gate.replace !== key) ctx.waitUntil(env.MOVIES.delete(gate.replace).catch(() => {})); // one live file per uploader
   return json({ key, replaced: !!gate.replace });
 }
