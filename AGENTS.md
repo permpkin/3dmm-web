@@ -8,8 +8,9 @@ logical pixels, never percentages.
 
 ## Commands
 
-- `npm run dev` — Vite dev server (expansion packs served from `/expansions`;
-  `/api` proxies to `npx wrangler dev` — run it alongside for local share uploads)
+- `npm run dev` — Vite + `wrangler dev` together via concurrently (expansion
+  packs served from `/expansions`; `/api/movies` proxies to the local worker).
+  `npm run dev:vite` is vite alone — no upload API.
 - `npm test` — Vitest (`test/*.test.ts`, node env)
 - `npx vite build` — production build (emits `index.html` + `receiver.html`)
 - `npx tsc --noEmit` — TypeScript typecheck, **clean** (all source is `.ts`,
