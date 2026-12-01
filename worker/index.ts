@@ -125,6 +125,7 @@ export default {
     const path = url.pathname;
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (request.method === 'POST' && path === '/api/movies') return uploadMovie(request, env, ctx);
+    if (request.method === 'GET' && path === '/api/health') return json({ ok: true, app: '3dmm-share' });
     const share = path.match(SHARE_PATH_RE);
     if (share && request.method === 'GET') {
       const key = share[1];

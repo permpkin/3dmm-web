@@ -15,8 +15,10 @@ const MIME = { '.json': 'application/json', '.png': 'image/png', '.cur': 'applic
 
 // the dev proxy only exists when `npx wrangler dev` is up — probing keeps
 // ECONNREFUSED spam out of the console when it isn't
-const wranglerUp = await fetch('http://localhost:8787/api/movies', { method: 'HEAD', signal: AbortSignal.timeout(500) })
-  .then(() => true).catch(() => false);
+// the health check must answer with our app's marker — another project's
+// wrangler dev on 8787 shouldn't get the proxy
+const wranglerUp = await fetch('http://localhost:8787/api/health', { signal: AbortSignal.timeout(500) })
+  .then((r) => r.ok && r.json().then((b: any) => b.app === '3dmm-share')).catch(() => false);
 
 export default {
   base: './',
