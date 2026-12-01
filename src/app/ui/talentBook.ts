@@ -94,7 +94,7 @@ class BioPage extends Element {
 
 /** The page's text column — the actor's name in bold plus a wrapped blurb. */
 class BioText extends TextElement {
-  constructor(page) { super('', 215, 58, 207, 349, { size: 11, align: 'left', bold: false }); this.page = page; }
+  constructor(page) { super('', 240, 62, 176, 345, { size: 11, align: 'left', bold: false }); this.page = page; }
   /** Paint the page's name + wrapped blurb column. */
   draw(ctx) {
     const actorIndex = TALENT_BOOK_ACTORS[this.page.pageIndex];
@@ -102,7 +102,7 @@ class BioText extends TextElement {
     const name = thumbnails.browserTemplates.actor[actorIndex]?.name || 'actor';
     ctx.fillStyle = '#222'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
-    ctx.fillText(name, 0, 0, 207);
+    ctx.fillText(name, 0, 0, 176);
     // The retail page had an RTXT topic with a Background section and a Dream
     // Roles list — word-wrap both into the column under the bold headers.
     const bio = TALENT_BOOK_BIOS[this.page.pageIndex];
@@ -113,7 +113,7 @@ class BioText extends TextElement {
         let line = '';
         for (const w of text.split(' ')) {
           const cand = line ? `${line} ${w}` : w;
-          if (ctx.measureText(cand).width > 190 && line) { ctx.fillText(line, 0, ly); line = w; ly += 13; }
+          if (ctx.measureText(cand).width > 160 && line) { ctx.fillText(line, 0, ly); line = w; ly += 13; }
           else line = cand;
         }
         if (line) { ctx.fillText(line, 0, ly); ly += 13; }
