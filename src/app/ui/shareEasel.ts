@@ -92,7 +92,7 @@ export class ShareEasel extends EaselView {
       new URL(movieDocument.lastMovieUrl, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})$/i)?.[1];
     const gw = PW - 14;
     this._key = cloudKey || null;
-    this._embed = false; this._startPos = false; this._incOpts = false; this._more = false;
+    this._startPos = false; this._incOpts = false; this._more = false;
 
     // current play position — the start-at option's default target
     const mp = appState.moviePlayer;
@@ -102,17 +102,23 @@ export class ShareEasel extends EaselView {
     this._field = new TextField(0, 0, gw, 22);
     this._field.font = `10px ${FONT}`;
     this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'left', bold: false });
-    this._copyBtn = new TextButton(localizer.translate('share.copyLink'), 0, 0, 190, 22, () => this._copy());
-    this._copyBtn.enabled = !!cloudKey;
+    // copy buttons sit side by side — the embed variant bakes ?mode=embed
+    const btnRow = new Element(0, 0, gw, 22); btnRow.pickable = false;
+    const bw = Math.floor((gw - 26) / 2);
+    this._copyEmbedBtn = new TextButton(localizer.translate('share.copyEmbed'), 0, 0, bw, 22, () => this._copy(true));
+    this._copyBtn = new TextButton(localizer.translate('share.copyLink'), bw + 26, 0, bw, 22, () => this._copy(false));
+    btnRow.add(this._copyEmbedBtn);
+    btnRow.add(new TextElement(localizer.translate('share.or'), bw, 0, 26, 22, { size: 10, align: 'center' }));
+    btnRow.add(this._copyBtn);
+    this._copyEmbedBtn.enabled = this._copyBtn.enabled = !!cloudKey;
 
     const row = (el, pad, when = null) => ({ el, pad, when });
     this._rows = [
       row(this._field, 6),
-      row(new CheckRow(localizer.translate('share.embed'), 0, 0, gw, false, (v) => { this._embed = v; this._rebuild(); }), 2),
       row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0),
       row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._more),
       row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, false, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._more),
-      row(this._copyBtn, 4),
+      row(btnRow, 4),
       row(this._status, 0, () => !!this._status.text),
       row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), 0),
     ];
@@ -135,7 +141,6 @@ export class ShareEasel extends EaselView {
       r.el.visible = !r.when || r.when();
       if (r.el.visible) { r.el.y = y; y += r.el.h + r.pad; }
     }
-    this._copyBtn.x = (this._group.w - this._copyBtn.w) / 2; // centered
     const ph = 40 + y + 14;
     const px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
     this._plate.x = px; this._plate.y = py; this._plate.h = ph; this._plate.dirty();
@@ -147,9 +152,9 @@ export class ShareEasel extends EaselView {
   _setStatus = (t) => { this._status.text = t; this._status.dirty(); this._relayout(); };
 
   /** The option rows → the share link's query tail ('?…' or ''). */
-  _params = () => {
+  _params = (embed = false) => {
     const p = new URLSearchParams();
-    if (this._embed) p.set('mode', 'embed');
+    if (embed) p.set('mode', 'embed');
     if (this._startPos) { p.set('scene', String(this._scene)); p.set('frame', String(this._frame)); }
     if (this._incOpts) {
       const flags = Object.keys(renderOptions).filter((k) => renderOptions[k] === true); // bake the current boolean graphics flags into ?opts=
@@ -166,10 +171,11 @@ export class ShareEasel extends EaselView {
     this._field.dirty();
   };
 
-  /** Copy the field's link — clipboard API first, selection fallback. */
-  _copy = () => {
+  /** Copy the share link — `embed` bakes ?mode=embed into the copy.
+   *  Clipboard API first, selection fallback. */
+  _copy = (embed) => {
     if (!this._key) return;
-    const url = this._field.value;
+    const url = `${SHARE_BASE}/${this._key}${this._params(embed)}`;
     const sel = () => { this._field.anchor = 0; this._field.caret = url.length; this._field.dirty(); };
     if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
     navigator.clipboard.writeText(url).then(
@@ -189,8 +195,9 @@ export class ShareEasel extends EaselView {
       const { key } = await res.json<any>();
       this._key = key;
       this._rebuild();
-      this._copyBtn.enabled = true; this._copyBtn.dirty();
-      telemetry.track('movie_share', { bytes: bytes.length, embed: this._embed, startPos: this._startPos, opts: this._incOpts });
+      this._copyEmbedBtn.enabled = this._copyBtn.enabled = true;
+      this._copyEmbedBtn.dirty(); this._copyBtn.dirty();
+      telemetry.track('movie_share', { bytes: bytes.length, startPos: this._startPos, opts: this._incOpts });
     } catch (e) {
       this._field.value = '';
       this._setStatus(localizer.translate('share.failed', { err: e.message || e }));
