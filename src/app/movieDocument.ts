@@ -279,11 +279,14 @@ class MovieDocument {
    *  the .3mm alone, or a zip bundle (movie at root, addons under
    *  'addons/<name>/') when addon content is in use — `zipAlways` forces
    *  the zip container even with no addons (the cloud share always
-   *  uploads a bundle). Same payload as saveMovie. */
-  bundleBytes = (zipAlways = false) => {
+   *  uploads a bundle), `usedOnly` trims the bundle to addons the movie
+   *  actually references (the share upload — installed-but-unused addons
+   *  don't ride along). Same payload as saveMovie. */
+  bundleBytes = (zipAlways = false, usedOnly = false) => {
     const movieName = `${appState.moviePlayer.movie.name || localizer.translate('doc.untitled')}.3mm`;
     const movieBytes = telemetry.span('movie_serialize', () => this.movieBytes());
-    const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length);
+    const saves = expansionPacks.addons.filter((a) => a.enabled && a.source !== 'bundled' && a.items?.length
+      && (!usedOnly || expansionPacks.usedBy(a).length));
     if (!saves.length && !zipAlways) return { bytes: movieBytes, name: movieName, zipped: 0 };
     const files: any = { [movieName]: movieBytes }, used = new Set();
     for (const a of saves) {

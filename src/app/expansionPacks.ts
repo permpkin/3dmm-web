@@ -540,13 +540,17 @@ class ExpansionPacks {
     return addon;
   };
 
-  /** Movie dependencies on this addon's content files — every tag the open
-   *  movie uses that ONLY its files can resolve (builtin files and other
-   *  addons still covering the tag don't count). Returns [{scene, actor?}]
-   *  for the gate dialog; [] when it's safe to disable/remove. Chunk-internal
-   *  cross-file references (e.g. a pack template's MTRL in another file)
-   *  aren't walked — the check covers the movie's direct tag surface. */
-  dependencies = (addon) => {
+  /** Movie references into this addon's content files — walks the open
+   *  movie's scenes/actors/roll-call for tags resolving to its files and
+   *  returns [{scene, actor?}]. `strict` (dependencies) only counts tags
+   *  that ONLY the addon can resolve (builtin files and other addons still
+   *  covering the tag don't count) — the safe-to-disable check. The loose
+   *  form (usedBy) counts any reference — bundle inclusion, where dropping
+   *  a referenced file can break the movie even if something else could
+   *  have covered it. Chunk-internal cross-file references (e.g. a pack
+   *  template's MTRL in another file) aren't walked — the check covers the
+   *  movie's direct tag surface. */
+  _movieDeps = (addon, strict) => {
     const mp = appState.moviePlayer;
     const files = addon.contrib?.cfs || addon._cfs || []; // _cfs survives disable — usage stays answerable
     if (!mp?.movie || !files.length) return [];
@@ -561,7 +565,7 @@ class ExpansionPacks {
     const seen = new Set();
     const note = (tag, ctx) => {
       if (tag.sid !== 0 && tag.sid !== 2) return; // only file-resolved sids can hit an addon
-      if (files.some((cf) => cf.has(tag.ctg, tag.cno)) && !covered(tag)) {
+      if (files.some((cf) => cf.has(tag.ctg, tag.cno)) && (!strict || !covered(tag))) {
         const key = `${ctx.scene}:${ctx.actor || ''}`;
         if (!deps.has(key)) deps.set(key, ctx);
       }
@@ -587,6 +591,10 @@ class ExpansionPacks {
     if (mp.movie.rollCall) for (const r of mp.movie.rollCall.values()) walk(r.tagTmpl, { scene: 0, actor: r.name });
     return [...deps.values()];
   };
+  /** Strict deps — the addon's files are the only resolver; [] = safe to disable/remove. */
+  dependencies = (addon) => this._movieDeps(addon, true);
+  /** Any reference — the addon's files resolve something the movie uses; [] = safe to leave out of a bundle. */
+  usedBy = (addon) => this._movieDeps(addon, false);
 }
 
 export const expansionPacks = new ExpansionPacks();

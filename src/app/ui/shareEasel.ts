@@ -187,7 +187,7 @@ export class ShareEasel extends EaselView {
    *  returned key fills the link field and unlocks the copy button. */
   _doShare = async () => {
     try {
-      const { bytes, name } = movieDocument.bundleBytes(true);
+      const { bytes, name, zipped } = movieDocument.bundleBytes(true, true); // only the addons the movie actually uses
       const res = await fetch(`${API_BASE}/api/movies`, { method: 'POST',
         headers: { 'content-type': 'application/octet-stream', 'x-movie-name': name },
         body: bytes });
@@ -197,7 +197,7 @@ export class ShareEasel extends EaselView {
       this._rebuild();
       this._copyEmbedBtn.enabled = this._copyBtn.enabled = true;
       this._copyEmbedBtn.dirty(); this._copyBtn.dirty();
-      telemetry.track('movie_share', { bytes: bytes.length, startPos: this._startPos, opts: this._incOpts });
+      telemetry.track('movie_share', { bytes: bytes.length, zipped, startPos: this._startPos, opts: this._incOpts });
     } catch (e) {
       this._field.value = '';
       this._setStatus(localizer.translate('share.failed', { err: e.message || e }));
