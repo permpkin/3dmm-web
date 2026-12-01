@@ -1,9 +1,8 @@
-// Share easel — the map button's panel: upload the working movie to the
-// cloud (Worker + R2) for a watch.3dmm.app link, or copy the original
-// ?3mm= link when the movie already lives at a URL. Option rows bake
-// viewing params into the link — embed mode, a start scene/frame, and the
-// current graphics flags. Cloud links are temporary: the worker deletes
-// uploads after 30 days, and the dialog says so up front.
+// Share easel — the map button's panel: opening it uploads the working
+// movie to the cloud (Worker + R2) and fills the link field; option rows
+// bake viewing params into the link — embed mode, a start scene/frame, and
+// the current graphics flags. Cloud links are temporary: the worker deletes
+// uploads after 30 days, and the orange line at the bottom says so.
 import { EaselView } from './easel.ts';
 import { modalSlot } from './modal.ts';
 import { Element } from './element.ts';
@@ -12,10 +11,10 @@ import { appState } from '../appState.ts';
 import { movieDocument } from '../movieDocument.ts';
 import { renderOptions } from '../renderOptions.ts';
 import { toastHost } from '../resources.ts';
-import { TextElement, TextField } from './widgets.ts';
+import { TextElement, TextField, TextLink } from './widgets.ts';
 import { telemetry } from '../telemetry.ts';
 import { CURSORS } from './cursorManager.ts';
-import { PanelPlate, TextButton, CatRow, PAD, PW } from './optionsEasel.ts';
+import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 
 const FONT = `'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
 const SHARE_BASE = (import.meta as any).env?.VITE_SHARE_BASE || 'https://watch.3dmm.app';
@@ -24,8 +23,8 @@ const API_BASE = (import.meta as any).env?.VITE_SHARE_API || '';
 /** Scratch ctx for measuring wrap heights before an element exists. */
 const scratch = document.createElement('canvas').getContext('2d');
 /** Word-wrap `text` at `w` px — returns the line list. */
-const wrapLines = (text, w, size = 10, bold = false) => {
-  scratch.font = `${bold ? 'bold ' : ''}${size}px ${FONT}`;
+const wrapLines = (text, w, size = 10) => {
+  scratch.font = `${size}px ${FONT}`;
   const lines = [];
   let line = '';
   for (const wd of String(text).split(' ')) {
@@ -78,94 +77,74 @@ class CheckRow extends Element {
   onClick() { this.on = !this.on; this.onToggle(this.on); this.dirty(); }
 }
 
-/** A link row — read-only field showing the URL plus a copy button. */
-class LinkRow extends Element {
-  constructor(x, y, w, url) {
-    super(x, y, w, 24);
-    const f = new TextField(0, 0, w - 52, 22);
-    f.font = `10px ${FONT}`;
-    f.value = url;
-    this.field = f;
-    this.add(f);
-    this.add(new TextButton(localizer.translate('share.copy'), w - 48, 0, 46, 22,
-      () => this.copy()));
-  }
-  /** Show/rebuild the field's URL. */
-  set url(v) { this.field.value = v; this.field.dirty(); }
-  /** Copy the URL — clipboard API first, selection fallback otherwise. */
-  copy() {
-    const url = this.field.value;
-    const sel = () => { this.field.anchor = 0; this.field.caret = url.length; this.field.dirty(); };
-    if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
-    navigator.clipboard.writeText(url).then(
-      () => toastHost.show(localizer.translate('share.copied')),
-      () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
-  }
-}
-
-/** The share easel — cloud upload + (when the movie came from a URL) the
- *  original link, option rows for the view params, copy buttons. */
+/** The share easel — a link field, option rows, a copy button, and the
+ *  30-day expiry note. Opening it uploads the movie unless it's already a
+ *  cloud link, in which case the existing key is prefilled. */
 export class ShareEasel extends EaselView {
   /** Open the share panel over the studio. */
   static show = () => modalSlot.open(new ShareEasel());
 
   constructor() {
     super();
-    const movieName = appState.moviePlayer?.movie?.name || localizer.translate('doc.untitled');
     // a share-path source means the movie already lives at a cloud link —
-    // prefill it instead of offering a duplicate upload or a "no expiry" line
+    // prefill it instead of offering a duplicate upload
     const cloudKey = movieDocument.lastMovieUrl &&
       new URL(movieDocument.lastMovieUrl, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})$/i)?.[1];
-    const directBase = movieDocument.lastMovieUrl && !cloudKey
-      ? `${location.origin}?3mm=${encodeURIComponent(movieDocument.lastMovieUrl)}`
-      : null;
     const gw = PW - 14;
     this._key = cloudKey || null;
-    this._embed = false; this._startPos = false; this._incOpts = false;
+    this._embed = false; this._startPos = false; this._incOpts = false; this._more = false;
 
     // current play position — the start-at option's default target
     const mp = appState.moviePlayer;
     this._scene = mp?.sceneIndex ?? 0;
     this._frame = mp?.scene ? (mp.frame - mp.scene.nfrmFirst + 1) : 1;
 
-    // lay content rows out first so the panel height wraps them
-    const rows = [];
-    rows.push({ el: new TextElement(movieName, 0, 0, gw, 16, { size: 13, align: 'left' }), pad: 4 });
-    rows.push({ el: new CatRow('shareCloud', 0, 0, gw), pad: 2 });
-    rows.push({ el: new WrapText(localizer.translate('share.cloudDesc'), 0, 0, gw), pad: 4 });
-    rows.push({ el: new CheckRow(localizer.translate('share.embed'), 0, 0, gw, false, (v) => { this._embed = v; this._rebuild(); }), pad: 0 });
-    rows.push({ el: new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), pad: 0 });
-    rows.push({ el: new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, false, (v) => { this._incOpts = v; this._rebuild(); }), pad: 4 });
-    this._saveBtn = new TextButton(localizer.translate('share.save'), 0, 0, 110, 22, () => this._doShare());
-    if (cloudKey) { this._saveBtn.visible = false; this._saveBtn.pickable = false; }
-    rows.push({ el: this._saveBtn, pad: 6 });
+    this._field = new TextField(0, 0, gw, 22);
+    this._field.font = `10px ${FONT}`;
     this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'left', bold: false });
-    rows.push({ el: this._status, pad: 0 });
-    this._cloudRow = new LinkRow(0, 0, gw, '');
-    this._cloudRow.visible = !!cloudKey;
-    rows.push({ el: this._cloudRow, pad: 2 });
-    rows.push({ el: new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), pad: 6 });
-    if (directBase) {
-      this._direct = directBase;
-      rows.push({ el: new CatRow('shareDirect', 0, 0, gw), pad: 2 });
-      rows.push({ el: new WrapText(localizer.translate('share.directDesc'), 0, 0, gw), pad: 4 });
-      rows.push({ el: this._directRow = new LinkRow(0, 0, gw, directBase), pad: 0 });
-    }
+    this._copyBtn = new TextButton(localizer.translate('share.copyLink'), 0, 0, 190, 22, () => this._copy());
+    this._copyBtn.enabled = !!cloudKey;
 
-    const ch = rows.reduce((n, r) => n + r.el.h + r.pad, 0);
-    const ph = 40 + ch + 14;
-    const px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
-    this.add(new PanelPlate(px, py, PW, ph, localizer.translate('share.title')));
-    this.add(new TextButton('×', px + PW - 29, py + 9, 20, 20, modalSlot.close, { size: 12 }));
-    const g = new Element(px + 8, py + 44, gw, ch); g.pickable = false;
-    this.add(g);
-    let y = 0;
-    for (const r of rows) { r.el.y = y; g.add(r.el); y += r.el.h + r.pad; }
-    this._rebuild(); // bake the default params into any prefilled link
+    const row = (el, pad, when = null) => ({ el, pad, when });
+    this._rows = [
+      row(this._field, 6),
+      row(new CheckRow(localizer.translate('share.embed'), 0, 0, gw, false, (v) => { this._embed = v; this._rebuild(); }), 2),
+      row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0),
+      row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._more),
+      row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, false, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._more),
+      row(this._copyBtn, 4),
+      row(this._status, 0, () => !!this._status.text),
+      row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), 0),
+    ];
+
+    this._plate = new PanelPlate(0, 0, PW, 40, localizer.translate('share.title'));
+    this._closeBtn = new TextButton('×', 0, 0, 20, 20, modalSlot.close, { size: 12 });
+    this._group = new Element(0, 0, gw, 0); this._group.pickable = false;
+    for (const r of this._rows) this._group.add(r.el);
+    this.add(this._plate); this.add(this._closeBtn); this.add(this._group);
+    this._relayout();
+    if (cloudKey) this._rebuild();
+    else { this._field.value = localizer.translate('share.saving'); this._doShare(); }
   }
 
-  /** Status line — red errors, blue progress, grey notes. */
-  _setStatus = (t, color = '#e8a0a0') => { this._status.text = t; this._status.color = color; this._status.dirty(); };
+  /** Restack the visible rows and re-fit the plate around them — the
+   *  "additional options" toggle and late-arriving status text resize it. */
+  _relayout = () => {
+    let y = 0;
+    for (const r of this._rows) {
+      r.el.visible = !r.when || r.when();
+      if (r.el.visible) { r.el.y = y; y += r.el.h + r.pad; }
+    }
+    this._copyBtn.x = (this._group.w - this._copyBtn.w) / 2; // centered
+    const ph = 40 + y + 14;
+    const px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
+    this._plate.x = px; this._plate.y = py; this._plate.h = ph; this._plate.dirty();
+    this._closeBtn.x = px + PW - 29; this._closeBtn.y = py + 9; this._closeBtn.dirty();
+    this._group.x = px + 8; this._group.y = py + 44; this._group.h = y; this._group.dirty();
+  };
+
+  /** Status line — red errors; empty text hides the row. */
+  _setStatus = (t) => { this._status.text = t; this._status.dirty(); this._relayout(); };
 
   /** The option rows → the share link's query tail ('?…' or ''). */
   _params = () => {
@@ -180,20 +159,27 @@ export class ShareEasel extends EaselView {
     return s ? `?${s}` : '';
   };
 
-  /** Rebuild the link fields from the option rows. */
+  /** Rebuild the field's URL from the option rows. */
   _rebuild = () => {
-    const p = this._params();
-    if (this._key) this._cloudRow.url = `${SHARE_BASE}/${this._key}${p}`;
-    if (this._direct) this._directRow.url = `${this._direct}${p.replace(/^\?/, '&')}`;
+    if (!this._key) return;
+    this._field.value = `${SHARE_BASE}/${this._key}${this._params()}`;
+    this._field.dirty();
   };
 
-  /** Save a copy to the cloud — the movie always uploads as a zip bundle
-   *  (addons included); the returned key fills the link row. */
+  /** Copy the field's link — clipboard API first, selection fallback. */
+  _copy = () => {
+    if (!this._key) return;
+    const url = this._field.value;
+    const sel = () => { this._field.anchor = 0; this._field.caret = url.length; this._field.dirty(); };
+    if (!navigator.clipboard) { sel(); toastHost.show(localizer.translate('share.copyManual')); return; }
+    navigator.clipboard.writeText(url).then(
+      () => toastHost.show(localizer.translate('share.copied')),
+      () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
+  };
+
+  /** Upload the movie — always as a zip bundle so addons ride along; the
+   *  returned key fills the link field and unlocks the copy button. */
   _doShare = async () => {
-    if (this._sharing) return;
-    this._sharing = true;
-    this._saveBtn.enabled = false; this._saveBtn.dirty();
-    this._setStatus(localizer.translate('share.saving'), '#9fc4ff');
     try {
       const { bytes, name } = movieDocument.bundleBytes(true);
       const res = await fetch(`${API_BASE}/api/movies`, { method: 'POST',
@@ -202,16 +188,13 @@ export class ShareEasel extends EaselView {
       if (!res.ok) throw new Error(`server said ${res.status}`);
       const { key } = await res.json<any>();
       this._key = key;
-      this._cloudRow.visible = true; this._cloudRow.dirty();
       this._rebuild();
-      this._setStatus(localizer.translate('share.ready'), '#8f8f96');
+      this._copyBtn.enabled = true; this._copyBtn.dirty();
       telemetry.track('movie_share', { bytes: bytes.length, embed: this._embed, startPos: this._startPos, opts: this._incOpts });
     } catch (e) {
+      this._field.value = '';
       this._setStatus(localizer.translate('share.failed', { err: e.message || e }));
       telemetry.track('movie_share_failed', { err: String(e.message || e).slice(0, 60) }); // dead API on a dev host is user-facing, not a bug
-    } finally {
-      this._sharing = false;
-      this._saveBtn.enabled = true; this._saveBtn.dirty();
     }
   };
 }
