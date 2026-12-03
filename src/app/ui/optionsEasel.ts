@@ -288,7 +288,7 @@ const DETAIL_H = 56;
 /** Clipped scrolling group — children live on `content` (translated by
  *  -scrollY); painting and hit-testing are bounded to the list rect, wheel
  *  scrolls, and `bar` is the draggable scrollbar on the right edge. */
-class ScrollList extends Element {
+export class ScrollList extends Element {
   constructor(x, y, w, h) {
     super(x, y, w, h);
     this.scrollY = 0;
@@ -829,5 +829,74 @@ export class OptionsEasel extends EaselView {
       await expansionPacks.clearCache();
       location.reload(); // fresh fetch for every pack/vxp once the cache is gone
     }));
+  }
+}
+
+// --- changelog easel ---------------------------------------------------------
+
+import changelogRaw from '../../../CHANGELOG.md?raw';
+
+/** Parse CHANGELOG.md into display rows — version headings get a brighter
+ *  bold style, bullets/prose wrap at the list width, blank lines become
+ *  half-height spacers. */
+const changelogRows = (w) => {
+  const rows = [];
+  for (const line of changelogRaw.split('\n')) {
+    if (/^# Changelog/.test(line)) continue;
+    if (/^## /.test(line)) { rows.push({ text: line.replace(/^## /, ''), head: true }); continue; }
+    if (!line.trim()) { rows.push({ gap: true }); continue; }
+    rows.push({ text: line.trim(), head: false });
+  }
+  // word-wrap prose rows at the list width; headings never wrap
+  const scratch = document.createElement('canvas').getContext('2d');
+  const out = [];
+  for (const r of rows) {
+    if (r.gap || r.head) { out.push(r); continue; }
+    scratch.font = `10px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
+    let line = '';
+    for (const wd of r.text.split(' ')) {
+      const cand = line ? `${line} ${wd}` : wd;
+      if (scratch.measureText(cand).width > w - 14 && line) { out.push({ text: line, head: false }); line = wd; }
+      else line = cand;
+    }
+    if (line) out.push({ text: line, head: false });
+  }
+  return out;
+};
+
+/** One changelog row — heading or prose line. */
+class ChangelogLine extends Element {
+  constructor(row, x, y, w) {
+    super(x, y, w, row.gap ? 6 : row.head ? 17 : 13);
+    this.row = row; this.pickable = false;
+  }
+  /** Paint the row text. */
+  draw(ctx) {
+    if (this.row.gap) return;
+    ctx.fillStyle = this.row.head ? '#d8d8dc' : '#b8b8c0';
+    ctx.font = `${this.row.head ? 'bold 12' : '10'}px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(this.row.text, this.row.head ? 0 : 6, this.row.head ? 2 : 1, this.w - 14);
+  }
+}
+
+/** Scrollable changelog panel — opened by clicking the studio's version
+ *  strip; content is the repo's CHANGELOG.md baked in at build time. */
+export class ChangelogEasel extends EaselView {
+  static show = () => modalSlot.open(new ChangelogEasel());
+  constructor() {
+    super();
+    const ph = 320, px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
+    this.add(new PanelPlate(px, py, PW, ph, localizer.translate('ui.changelog')));
+    this.add(new TextButton('×', px + PW - 29, py + 9, 20, 20, modalSlot.close, { size: 12 }));
+    const list = new ScrollList(px + 10, py + 40, PW - 20, ph - 52);
+    let y = 0;
+    for (const row of changelogRows(list.w)) {
+      const el = new ChangelogLine(row, 0, y, list.w);
+      y += el.h;
+      list.content.add(el);
+    }
+    list.scrollTo(0);
+    this.add(list);
   }
 }

@@ -18,7 +18,7 @@ import { editHistory } from '../editHistory.ts';
 import { talentBook } from './talentBook.ts';
 import { AssetBrowserView } from './assetBrowser.ts';
 import { modalSlot } from './modal.ts';
-import { OptionsEasel } from './optionsEasel.ts';
+import { OptionsEasel, ChangelogEasel } from './optionsEasel.ts';
 import { ShareEasel } from './shareEasel.ts';
 import { ListenerEasel, ActionBrowser, SpletterEasel, CostumeEasel, SorterEasel, WordsDialog } from './easels.ts';
 import { localizer } from '../localization.ts';
@@ -715,6 +715,8 @@ export class StudioView extends View {
     // Sentry is configured (no DSN -> nothing to report to -> no link)
     const ver = new StudioText('stver', 584, 466, 51, 14, { size: 9, color: '#555' });
     ver.textContent = localizer.translate('ui.version', { version });
+    ver.pickable = true; ver.cursor = CURSORS.pointer; // opens the changelog easel
+    ver.onClick = () => ChangelogEasel.show();
     V.add(ver);
     if (telemetry.feedbackEnabled) V.add(new TextLink(localizer.translate('ui.reportProblem'), 484, 466, 96, 14, () => telemetry.report(), { size: 9, align: 'right' }));
   }
