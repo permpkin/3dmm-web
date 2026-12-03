@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.0 — 2026-12-04
+
+Actors place and move like the original 3D Movie Maker:
+
+- Picking an actor, prop, or 3D text drops it at the scene's authored
+  placement spot, facing the camera — no more actors landing facing
+  away in the flat/2D scenes. Repeated picks cycle through the scene's
+  authored spots, and moving one during placement reuses its spot
+- The new actor follows the mouse right away — move it where you want,
+  then click to finish placing, or press Escape to cancel. It turns to
+  face the direction you move it, just like the original
+- Dragging, placing, and animating actors now works in every scene —
+  flat scenes like the black backdrop no longer trap actors or animate
+  them in place. Up/down arrows lift and drop actors while dragging or
+  recording, and the cursor hides while moving so drags don't stop at
+  the screen edge. The respect-ground toggle now only stops actors at
+  the floor instead of pinning them to their starting height
+- Redrawn button chrome, gears, and marks throughout the studio
+- Booting retries flaky asset fetches before giving up, shows a retry
+  button when loading fails, and explains what to do when the browser
+  can't run 3D graphics
+
+Behind the scenes: share-upload hardening — rate limits survive UTC day
+rollovers and key IPv6 visitors by their /64, the share-existence cache
+is sharded instead of a single chokepoint, navigations to expired share
+links and non-API paths on api.3dmm.app now reach the worker, and error
+reports carry an opaque user id instead of just an IP
+
 ## 0.3.0 — 2026-12-01
 
 Cloud sharing + a proper embed mode:
