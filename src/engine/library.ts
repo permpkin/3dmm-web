@@ -7,6 +7,35 @@ import { parseTemplate, parseMtrl, parseBkgd, parseCamera, parseTdf, parseMsnd }
  *  3D-text fonts, and sounds. */
 export const CONTENT_FILES = ['TMPLS.3CN', 'BKGDS.3CN', 'MTRLS.3CN', 'TDFS.3CN', 'SNDS.3CN'];
 
+
+/** Fetch a binary body with one retry — network failures often surface while
+ *  the body streams, so the retry wraps the whole read, not just fetch(). */
+export const fetchBytesWithRetry = async (url, onProgress?, attempts = 2) => {
+  let err;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${res.status}`);
+      const rd = res.body?.getReader?.();
+      if (!rd) return new Uint8Array(await res.arrayBuffer());
+      const len = +res.headers.get('content-length') || 0;
+      const parts = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        parts.push(value); got += value.length;
+        onProgress?.(got, len);
+      }
+      const buf = new Uint8Array(got);
+      for (let o = 0, p = 0; p < parts.length; o += parts[p].length, p++) buf.set(parts[p], o);
+      return buf;
+    } catch (e) { err = e; }
+    if (i + 1 < attempts) await new Promise((r) => setTimeout(r, 600)); // short backoff — boot is interactive
+  }
+  throw err;
+};
+
 /** Content library — owns the parsed .3CN files and per-chunk parse caches.
  *  `template(tag)`, `bkgd(tag)`, `mtrl(tag)`, `tdf(tag)`, `msnd(tag)` resolve a
  *  {ctg, cno, sid} tag to its parsed chunk; `setMovie` swaps in the open movie
@@ -25,43 +54,12 @@ export class Library {
     this._parseWarn = new Set(); // corrupt-chunk warnings already emitted (once each)
   }
 
-  /** fetch with retry+backoff — content streams from the upstream repo, so
-   *  one flaky request shouldn't kill the boot. */
-  static async _fetchContent(url) {
-    let err;
-    for (let i = 0; i < 3; i++) {
-      try {
-        const res = await fetch(url);
-        if (res.ok || i === 2) return res;
-        err = new Error(`${res.status}`);
-      } catch (e) { err = e; }
-      await new Promise((r) => setTimeout(r, 600 * (i + 1) * (i + 1))); // 600ms, 2.4s
-    }
-    throw err;
-  }
-
   /** Fetch and parse all CONTENT_FILES via `resolve(name) -> url`, reporting
    *  streamed byte progress as `onProgress(name, loaded, total)`. */
   static async load(resolve, onProgress?) {
     const files = [];
     for (const n of CONTENT_FILES) { // sequential — one fetch (and one progress caption) at a time
-      const res = await Library._fetchContent(resolve(n));
-      if (!res.ok) throw new Error(`failed to load ${n}`);
-      let buf;
-      const rd = res.body?.getReader?.();
-      if (onProgress && rd) { // streamed read so the boot bar can track real bytes
-        const len = +res.headers.get('content-length') || 0;
-        const parts = [];
-        let got = 0;
-        for (;;) {
-          const { done, value } = await rd.read();
-          if (done) break;
-          parts.push(value); got += value.length;
-          onProgress(n, got, len);
-        }
-        buf = new Uint8Array(got);
-        for (let o = 0, p = 0; p < parts.length; o += parts[p].length, p++) buf.set(parts[p], o);
-      } else buf = new Uint8Array(await res.arrayBuffer());
+      const buf = await fetchBytesWithRetry(resolve(n), onProgress ? (got, tot) => onProgress(n, got, tot) : null);
       const magic = String.fromCharCode(...buf.subarray(0, 4));
       if (magic !== 'CHN2' && magic !== '2NHC')
         throw new Error(`${n} missing or invalid — content files stream from the upstream repo`);

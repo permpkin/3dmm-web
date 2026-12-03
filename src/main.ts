@@ -20,7 +20,7 @@ import { cursorManager } from './app/ui/cursorManager.ts';
 // editHistory, bootstrap, expansion packs, thumbnails, movieDocument,
 // playbackLoop, renderOptions, soundSources, edit/ mutations) and
 // src/app/ui/ (studio, browsers, easels, bio, tooltips, theatre/embed).
-import { Library, CONTENT_FILES } from './engine/library.ts';
+import { Library, CONTENT_FILES, fetchBytesWithRetry } from './engine/library.ts';
 import { replayMirror } from './app/replayMirror.ts';
 import { SoundQueue } from './engine/sound.ts';
 import { createRenderer } from './render/renderer.ts';
@@ -76,17 +76,17 @@ try {
     libraryParts.set(n, tot ? got / tot : 1);
     libraryProgress([...libraryParts.values()].reduce((a, b) => a + b, 0) / CONTENT_FILES.length, `loading ${n.toLowerCase()}`);
   }));
+  appState.setSocialPalette(await fetchBytesWithRetry(`${baseUrl}local/socpal.pal`));
+  bootSequence.advanceMiscTick(localizer.translate('boot.palette'));
 } catch (e) { // the content repo is unreachable (flaky network, down host) — nothing below can run
   telemetry.error(e, { op: 'boot_content' });
-  bootView.fail(localizer.translate('boot.contentFailed'));
+  bootView.fail(localizer.translate('boot.contentFailed'), true);
   await new Promise<void>(() => {}); // halt module eval — the fatal notice stays up
 }
-appState.setSocialPalette(new Uint8Array(await (await fetch(`${baseUrl}local/socpal.pal`)).arrayBuffer()));
-bootSequence.advanceMiscTick(localizer.translate('boot.palette'));
 try {
   appState.setSceneRenderer(createRenderer(elementById('view'), appState.socialPalette));
 } catch (e) { // no WebGL at all (GPU blocked/crashed) — nothing below can run without it
-  telemetry.error(e, { op: 'webgl_init', level: 'warning' }); // capability fact, not a defect — counts without alerting
+  telemetry.error(e, { op: 'webgl_init', level: 'info' }); // capability fact, not a defect — counts without alerting
   bootView.fail(localizer.translate('boot.webglFailed'));
   await new Promise<void>(() => {}); // halt module eval — the fatal notice stays up
 }

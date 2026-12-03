@@ -3,8 +3,9 @@
     "loading": "warming up",
     "palette": "loading palette",
     "pack": "loading asset pack",
-    "webglFailed": "3D graphics (WebGL) failed to start on this device. Try reloading the page — if it keeps happening, try a different browser or device.",
-    "contentFailed": "Movie content failed to load — check your connection and reload the page."
+    "webglFailed": "This browser can't run 3D graphics. Try Chrome or Edge with hardware acceleration on.",
+    "contentFailed": "Movie content failed to load — check your connection.",
+    "retry": "retry"
   },
   "pack": {
     "noFiles": "no files array",

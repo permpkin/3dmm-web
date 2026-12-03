@@ -135,3 +135,13 @@ describe('balloon skins', () => {
     }
   });
 });
+
+describe('boot failure surface', () => {
+  it('shows the retry button only for retryable fatal boot failures', async () => {
+    const { bootView } = await import('../src/app/ui/bootView.ts');
+    bootView.fail('content missing', true);
+    expect(bootView.retryButton.visible).toBe(true);
+    bootView.fail('webgl missing');
+    expect(bootView.retryButton.visible).toBe(false);
+  });
+});

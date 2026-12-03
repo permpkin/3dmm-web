@@ -4,7 +4,7 @@
   "description": "Web-based player and studio for Microsoft 3D Movie Maker (.3mm) movies — parses the original Kauai chunky file format and renders scenes with three.js",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n vite,wrangler \"vite\" \"wrangler dev --port 8787\"",
+    "dev": "concurrently -k -n vite,wrangler \"vite\" \"wrangler dev --port 8787 --var DEV_LOCAL:1\"",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",

@@ -4,6 +4,33 @@ import { View, UI_WIDTH, UI_HEIGHT, uiRoot } from './root.ts';
 import { Element } from './element.ts';
 import { textureCache } from './textureCache.ts';
 import { localizer } from '../localization.ts';
+import { CURSORS } from './cursorManager.ts';
+
+/** Retry button shown after a fatal boot-asset failure — reloads the page so
+ *  boot reruns from a clean module state. */
+class BootRetryButton extends Element {
+  constructor() {
+    super(UI_WIDTH / 2 - 55, 292, 110, 30);
+    this.cursor = CURSORS.pointer;
+    this.visible = false;
+    this.hover = false;
+  }
+  /** Paint a simple high-contrast button over the dimmed splash. */
+  draw(ctx) {
+    ctx.fillStyle = this.hover ? '#2f6fd8' : '#2458ad';
+    ctx.fillRect(0, 0, this.w, this.h);
+    ctx.strokeStyle = '#d8d8d8'; ctx.strokeRect(0.5, 0.5, this.w - 1, this.h - 1);
+    ctx.fillStyle = '#fff'; ctx.font = "bold 14px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(localizer.translate('boot.retry'), this.w / 2, this.h / 2 + 1);
+  }
+  /** Hover brighten. */
+  onPointerEnter() { this.hover = true; this.dirty(); }
+  /** Remove the hover face. */
+  onPointerLeave() { this.hover = false; this.dirty(); }
+  /** Retry boot from scratch. */
+  onClick() { location.reload(); }
+}
 
 /** Boot splash — owns the canvas until `done()` pops it; `show(name)` swaps
  *  art, `segment(weight)` arms weighted progress tickers. */
@@ -69,6 +96,7 @@ class BootView extends View {
         lines.forEach((l, i) => ctx.fillText(l, this.w / 2, y0 + i * lh));
       }
     })._root = this;
+    this.retryButton = this.add(new BootRetryButton());
   }
 
   segments: { w: number; f: number }[] = [];
@@ -77,7 +105,7 @@ class BootView extends View {
   done = () => uiRoot.pop('fade');
 
   /** Fatal boot failure — drop the progress UI and paint `msg` instead. */
-  fail = (msg) => { this.progress = -1; this.fatal = msg; this.invalidate(); };
+  fail = (msg, retry = false) => { this.progress = -1; this.fatal = msg; this.retryButton.visible = retry; this.invalidate(); };
 
   /** Arm a weighted progress segment; returns a ticker (fraction, caption?). */
   segment = (w) => {

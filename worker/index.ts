@@ -10,10 +10,9 @@
 //   GET  /<MMYY-id>         the share link. A browser navigation gets the
 //                           SPA (the app then fetches the same path via
 //                           fetch(), which arrives with Sec-Fetch-Mode:
-//                           cors and gets the movie bytes). There is no
-//                           way to pull the raw file from a URL — only
-//                           the app itself can fetch bytes, and only
-//                           from the app origins.
+//                           cors and gets the movie bytes). Origin and
+//                           Sec-Fetch-Mode are cheap filters, not access
+//                           control — possession of the link grants access.
 //   scheduled (daily cron)  delete R2 objects older than 7 days
 //
 // Retention is 7 days by design — links are for sharing, not hosting.
@@ -27,6 +26,7 @@ interface Env {
   MOVIES: R2Bucket;
   SHARE_CACHE: DurableObjectNamespace;
   RATE_LIMIT: DurableObjectNamespace;
+  DEV_LOCAL?: string;
 }
 
 const MAX_BYTES = 5 * 1024 * 1024; // movies + bundled addons stay small — 5MB cap keeps abuse bounded
@@ -34,8 +34,9 @@ const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const KEY_RE = /^(\d{4})-([a-z0-9]{4,16})$/; // MMYY-random
 const SHARE_PATH_RE = /^\/(\d{4}-[a-z0-9]{4,16})\/?$/;
 
-/** Only the app's own origins (+ localhost dev) may read the API cross-
- *  origin — anything else gets no ACAO so browsers refuse the response. */
+/** Only the app's own origins (+ localhost dev) get ACAO so browsers can
+ *  read the API cross-origin. This is a cheap filter, not access control —
+ *  non-browser clients can send any Origin. */
 const APP_ORIGINS = ['https://3dmm.app', 'https://watch.3dmm.app'];
 const appOrigin = (o: string | null) =>
   !!o && (APP_ORIGINS.includes(o) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o));
@@ -69,12 +70,48 @@ const plausible = (mm: string) => {
   return alive.includes(mm);
 };
 
-/** Loopback or missing client IP = local dev (wrangler dev / vite proxy) —
- *  real traffic through the custom domains always carries a public
- *  CF-Connecting-IP. */
-const isLocal = (request: Request) => {
-  const ip = request.headers.get('cf-connecting-ip') || '';
-  return !ip || ip === '::1' || ip.startsWith('127.');
+/** Explicit local-dev bypass — `wrangler dev --var DEV_LOCAL:1` sets the
+ *  flag; the deployed worker has no such var, so a missing CF-Connecting-IP
+ *  is just an unknown remote client, never a bypass. */
+const isLocal = (env: Env) => env.DEV_LOCAL === '1';
+
+/** Expand an IPv6 address to its eight hextets, including the embedded-
+ *  IPv4 form. Invalid input returns null so rate limiting never throws. */
+const ipv6Parts = (ip: string): number[] | null => {
+  let s = ip.trim().toLowerCase();
+  if (!s.includes(':')) return null;
+  if (s.includes('.')) {
+    const at = s.lastIndexOf(':');
+    const v4 = s.slice(at + 1).split('.');
+    if (at < 0 || v4.length !== 4 || v4.some((n) => !/^\d{1,3}$/.test(n) || Number(n) > 255)) return null;
+    s = `${s.slice(0, at)}:${((+v4[0] << 8) + +v4[1]).toString(16)}:${((+v4[2] << 8) + +v4[3]).toString(16)}`;
+  }
+  if ((s.match(/::/g) || []).length > 1) return null;
+  const compressed = s.includes('::');
+  const [l, r] = s.split('::');
+  const left = l ? l.split(':') : [], right = r ? r.split(':') : [];
+  if (left.concat(right).some((part) => !/^[0-9a-f]{1,4}$/.test(part))) return null;
+  const fill = 8 - left.length - right.length;
+  if ((!compressed && left.length + right.length !== 8) || (compressed && fill < 1)) return null;
+  const parts = [...left, ...Array(Math.max(fill, 0)).fill('0'), ...right].map((part) => parseInt(part, 16));
+  return parts.length === 8 ? parts : null;
+};
+
+/** Rate-limit DO name — IPv4 stays exact; IPv6 clients are keyed by their
+ *  first 64 bits because a single customer commonly rotates within a /64. */
+export const rateLimitKey = (ip: string) => {
+  const parts = ipv6Parts(ip);
+  return parts ? `${parts[0].toString(16)}:${parts[1].toString(16)}:${parts[2].toString(16)}:${parts[3].toString(16)}::/64` : ip;
+};
+
+/** Share-cache DO name — 16 deterministic shards, not one global chokepoint. */
+export const shareCacheShard = (key: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `shard-${(h >>> 0) % 16}`;
 };
 
 /** POST /upload — app-origins only, validate + store the movie bytes
@@ -92,9 +129,10 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
   const zip = b[0] === 0x50 && b[1] === 0x4b; // PK — a .zip movie bundle
   if (!chunky && !zip) return json({ error: 'bad_file' }, 415, request);
 
-  // gate the upload through the uploader's own DO instance — local dev
-  // skips the limits entirely; spoof cf-connecting-ip to test them
-  const limiter = isLocal(request) ? null : env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(request.headers.get('cf-connecting-ip')!));
+  // gate the upload through the uploader's own DO instance — DEV_LOCAL
+  // dev skips the limits entirely
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown'; // missing-IP clients share one bucket — non-local, still bounded
+  const limiter = isLocal(env) ? null : env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(rateLimitKey(ip)));
   const gate = limiter ? await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>() : { ok: true };
   if (!gate.ok) return json({ error: gate.reason }, 429, request);
 
@@ -116,8 +154,8 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
   return json({ key, replaced: !!gate.replace }, 200, request);
 }
 
-/** The movie bytes — only reachable by the app's own fetch() (the caller
- *  already gated on Sec-Fetch-Mode: cors + an app Origin). */
+/** The movie bytes — the caller applied Sec-Fetch-Mode/Origin as a cheap
+ *  filter. The unguessable share key itself is the access capability. */
 async function serveMovie(key: string, env: Env, request: Request): Promise<Response> {
   const obj = await env.MOVIES.get(key);
   if (!obj) return new Response('gone', { status: 404, headers: corsFor(request) });
@@ -132,7 +170,7 @@ async function serveMovie(key: string, env: Env, request: Request): Promise<Resp
  *  cache, never a reason to 500 a share link. */
 async function movieExists(key: string, env: Env): Promise<boolean> {
   try {
-    const stub = env.SHARE_CACHE.get(env.SHARE_CACHE.idFromName('global'));
+    const stub = env.SHARE_CACHE.get(env.SHARE_CACHE.idFromName(shareCacheShard(key)));
     const res = await stub.fetch(`https://share-cache/${key}`);
     const { exists } = await res.json<any>();
     return !!exists;
@@ -155,12 +193,12 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const onApiHost = url.hostname === 'api.3dmm.app';
-    const apiHost = onApiHost || isLocal(request); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via the loopback check
+    const apiHost = onApiHost || isLocal(env); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via DEV_LOCAL
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request) });
     if (request.method === 'POST' && path === '/upload' && apiHost) {
       // the API answers only to the app's own origins — browsers send
-      // Origin on every POST fetch; local dev (no/loopback IP) is exempt
-      if (!isLocal(request) && !appOrigin(request.headers.get('origin'))) return json({ error: 'forbidden' }, 403, request);
+      // Origin on every POST fetch; explicit DEV_LOCAL dev is exempt
+      if (!isLocal(env) && !appOrigin(request.headers.get('origin'))) return json({ error: 'forbidden' }, 403, request);
       return uploadMovie(request, env, ctx);
     }
     if (request.method === 'GET' && path === '/health') return json({ ok: true, app: '3dmm-share' }, 200, request); // health stays ungated — the dev probe hits it on localhost
@@ -171,8 +209,8 @@ export default {
       if (!plausible(key.slice(0, 4))) return gone(); // dead month prefix — skip the DO/R2 lookup entirely
       const origin = request.headers.get('origin');
       // fetch() sends Sec-Fetch-Mode: cors; navigations send 'navigate',
-      // curl/script sends nothing. Bytes only ever leave through an app
-      // fetch — the URL itself always serves the app, never a download.
+      // curl/script sends nothing or can forge either value. Treat these as
+      // a cheap filter against casual embedding — the link grants access.
       const appFetch = request.headers.get('sec-fetch-mode') === 'cors' && (!origin || appOrigin(origin));
       if (appFetch) return serveMovie(key, env, request);
       if (!(await movieExists(key, env))) return gone();
@@ -194,7 +232,7 @@ export default {
   },
 };
 
-/** ShareCache — a single DO memoizing movie existence so share-link hits
+/** ShareCache — sharded DOs memoizing movie existence so share-link hits
  *  don't re-HEAD the bucket on every request. Entries live ~60s. */
 export class ShareCache {
   state: DurableObjectState;
@@ -229,7 +267,7 @@ export class RateLimiter {
     const { key } = path === '/commit' ? await request.json<any>().catch(() => ({})) : { key: null }; // parse before touching storage — non-storage awaits can interleave with other requests
     const now = Date.now(), today = Math.floor(now / 86400000);
     const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, key: null, inFlight: 0 };
-    if (rec.day !== today) { rec.day = today; rec.count = 0; rec.key = null; } // day rollover resets the counter AND the live-file slot — yesterday's key is dead anyway
+    if (rec.day !== today) { rec.day = today; rec.count = 0; } // day rollover resets only the counter — keep the live-file key so the next upload still replaces it
     let out: any = { ok: true };
     if (path === '/reserve') {
       if (now - (rec.inFlight || 0) < 120000) out = { ok: false, reason: 'busy' };

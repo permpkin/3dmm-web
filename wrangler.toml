@@ -23,6 +23,22 @@ routes = [
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+# Run navigations/unknown paths through the worker so api.3dmm.app can 404 and
+# share paths can serve the expired-link page. High-volume asset directories stay
+# on the free asset path; at ~9k-27k zone requests/day the remaining navigations
+# are far below the Workers free-plan budget.
+run_worker_first = [
+  "/*",
+  "!/assets/*",
+  "!/cur/*",
+  "!/expansions/*",
+  "!/fonts/*",
+  "!/lang/*",
+  "!/local/*",
+  "!/movies/*",
+  "!/packages/*",
+  "!/textures/*",
+]
 
 [[r2_buckets]]
 binding = "MOVIES"
