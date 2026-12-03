@@ -45,6 +45,7 @@ const makeHarness = () => {
       idFromName: (name) => { names.push(name); return name; },
       get: () => ({ fetch: (input, init) => limiter.fetch(new Request(input, init)) }),
     },
+    UPLOAD_METRICS: { writes: [], writeDataPoint(dp) { (this as any).writes.push(dp); } },
     SHARE_CACHE: {
       idFromName: (name) => { shareNames.push(name); return name; },
       get: () => ({
@@ -58,7 +59,7 @@ const makeHarness = () => {
   const pending: Promise<any>[] = [];
   const ctx: any = { waitUntil: (p) => pending.push(Promise.resolve(p)) };
   const flush = async () => { await Promise.all(pending.splice(0)); };
-  return { env, ctx, flush, deleted, objects, names, shareNames };
+  return { env, ctx, flush, deleted, objects, names, shareNames, writes: env.UPLOAD_METRICS.writes, storage };
 };
 
 afterEach(() => { vi.useRealTimers(); });
@@ -163,5 +164,81 @@ describe('share worker routing', () => {
     expect(await res.text()).toContain('spa');
     expect(h.shareNames).toEqual([shareCacheShard(key)]);
     expect(h.shareNames[0]).toMatch(/^shard-(?:[0-9]|1[0-5])$/);
+  });
+});
+
+describe('upload outcome metrics', () => {
+  it('records ok with the byte count on a successful upload', async () => {
+    const h = makeHarness();
+    await worker.fetch!(uploadRequest(), h.env, h.ctx);
+    expect(h.writes).toEqual([{ blobs: ['ok'], doubles: [100] }]);
+  });
+
+  it('records too_large and bad_file without touching the limiter', async () => {
+    const h = makeHarness();
+    const big = new Request('https://api.3dmm.app/upload', { method: 'POST', body: new Uint8Array(6 * 1024 * 1024), headers: { 'content-length': String(6 * 1024 * 1024), 'cf-connecting-ip': '203.0.113.10', origin: 'https://3dmm.app' } });
+    await worker.fetch!(big, h.env, h.ctx);
+    const bad = new Request('https://api.3dmm.app/upload', { method: 'POST', body: new Uint8Array(100), headers: { 'content-length': '100', 'cf-connecting-ip': '203.0.113.10', origin: 'https://3dmm.app' } });
+    await worker.fetch!(bad, h.env, h.ctx);
+    expect(h.writes.map((w) => w.blobs[0])).toEqual(['too_large', 'bad_file']);
+  });
+
+  it('records the limiter outcome on a 429 and never breaks when unbound', async () => {
+    const h = makeHarness();
+    h.storage.set('rec', { day: Math.floor(Date.now() / 86400000), count: 0, key: null, inFlight: Date.now() }); // an upload already in flight
+    const res = await worker.fetch!(uploadRequest(), h.env, h.ctx);
+    expect(res.status).toBe(429);
+    expect(h.writes.map((w) => w.blobs[0])).toEqual(['busy']);
+    delete h.env.UPLOAD_METRICS;
+    const res2 = await worker.fetch!(uploadRequest(), h.env, h.ctx);
+    expect(res2.status).toBe(429); // no throw with the binding absent
+  });
+});
+
+describe('turnstile enforcement', () => {
+  const withSecret = (h, verify) => {
+    h.env.TURNSTILE_SECRET = 'secret';
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (String(url).includes('siteverify')) return new Response(JSON.stringify(verify), { headers: { 'content-type': 'application/json' } });
+      throw new Error('unexpected fetch ' + url);
+    }));
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('rejects an upload without a token when the secret is set', async () => {
+    const h = makeHarness();
+    withSecret(h, { success: true });
+    const res = await worker.fetch!(uploadRequest(), h.env, h.ctx);
+    expect(res.status).toBe(403);
+    expect(h.writes.map((w) => w.blobs[0])).toEqual(['bot']);
+  });
+
+  it('accepts an upload with a valid token', async () => {
+    const h = makeHarness();
+    withSecret(h, { success: true, action: 'share', hostname: '3dmm.app' });
+    const req = new Request('https://api.3dmm.app/upload', {
+      method: 'POST', body: movieBody(),
+      headers: { 'content-length': '100', 'cf-connecting-ip': '203.0.113.10', origin: 'https://3dmm.app', 'cf-turnstile-response': 'tok' },
+    });
+    const res = await worker.fetch!(req, h.env, h.ctx);
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects when siteverify fails or the action mismatches', async () => {
+    const h = makeHarness();
+    withSecret(h, { success: true, action: 'login' });
+    const req = () => new Request('https://api.3dmm.app/upload', {
+      method: 'POST', body: movieBody(),
+      headers: { 'content-length': '100', 'cf-connecting-ip': '203.0.113.10', origin: 'https://3dmm.app', 'cf-turnstile-response': 'tok' },
+    });
+    expect((await worker.fetch!(req(), h.env, h.ctx)).status).toBe(403);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); })); // fail closed
+    expect((await worker.fetch!(req(), h.env, h.ctx)).status).toBe(403);
+  });
+
+  it('passes uploads through when no secret is configured', async () => {
+    const h = makeHarness();
+    const res = await worker.fetch!(uploadRequest(), h.env, h.ctx);
+    expect(res.status).toBe(200);
   });
 });

@@ -14,6 +14,7 @@ import { renderOptions } from '../renderOptions.ts';
 import { toastHost } from '../resources.ts';
 import { TextElement, TextField, TextLink } from './widgets.ts';
 import { telemetry } from '../telemetry.ts';
+import { turnstileToken, TURNSTILE_SITE_KEY } from '../turnstile.ts';
 import { CURSORS } from './cursorManager.ts';
 import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 
@@ -247,6 +248,7 @@ export class ShareEasel extends EaselView {
     const { bytes, name, zipped } = this._bundle;
     if (bytes.length > MAX_MB * 1024 * 1024) { this._setStatus(localizer.translate('share.tooLarge')); return; }
     this._uploading = true; this._bar.value = 0; this._relayout();
+    const begin = (token) => {
     const done = (err) => {
       this._uploading = false;
       if (err) { this._setStatus(err); this._relayout(); return; }
@@ -256,6 +258,7 @@ export class ShareEasel extends EaselView {
     xhr.open('POST', `${API_BASE}/upload`);
     xhr.setRequestHeader('content-type', 'application/octet-stream');
     xhr.setRequestHeader('x-movie-name', name);
+    if (token) xhr.setRequestHeader('cf-turnstile-response', token);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) { this._bar.value = e.loaded / e.total; this._bar.dirty(); } };
     xhr.onload = () => {
       try {
@@ -266,6 +269,7 @@ export class ShareEasel extends EaselView {
           telemetry.track('movie_share_failed', { err: why || 'limit' });
           return;
         }
+        if (xhr.status === 403) { done(localizer.translate('share.botCheck')); telemetry.track('movie_share_failed', { err: 'turnstile' }); return; }
         if (xhr.status !== 200) throw new Error(`server said ${xhr.status}`);
         const { key } = JSON.parse(xhr.responseText);
         this._key = key;
@@ -280,5 +284,9 @@ export class ShareEasel extends EaselView {
     };
     xhr.onerror = () => { done(localizer.translate('share.failed', { err: 'network' })); telemetry.track('movie_share_failed', { err: 'network' }); };
     xhr.send(bytes);
+    };
+    if (TURNSTILE_SITE_KEY) { // invisible bot check before the bytes go up — failure keeps the upload button live
+      turnstileToken('share').then(begin, (e) => { this._uploading = false; this._setStatus(localizer.translate('share.botCheckFailed', { err: e.message || e })); this._relayout(); });
+    } else begin(null);
   };
 }

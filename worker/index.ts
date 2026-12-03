@@ -26,8 +26,36 @@ interface Env {
   MOVIES: R2Bucket;
   SHARE_CACHE: DurableObjectNamespace;
   RATE_LIMIT: DurableObjectNamespace;
+  UPLOAD_METRICS?: AnalyticsEngineDataset;
+  TURNSTILE_SECRET?: string;
   DEV_LOCAL?: string;
 }
+
+/** Cloudflare Turnstile siteverify — fail closed. Only runs when the secret
+ *  is configured; without it the check is off so dev/self-hosted workers and
+ *  the pre-key rollout keep accepting uploads. */
+const verifyTurnstile = async (env: Env, token: string | null, ip: string): Promise<boolean> => {
+  if (!env.TURNSTILE_SECRET) return true; // enforcement armed by secret presence
+  if (!token || token.length > 2048) return false;
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(10000),
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
+    });
+    if (!res.ok) return false;
+    const out = await res.json<any>();
+    return out?.success === true && (!out.action || out.action === 'share');
+  } catch { return false; } // network/parse failure — fail closed
+};
+
+/** Upload-outcome metric — one Analytics Engine datapoint per upload request
+ *  (outcome blob + byte count) so abuse/429 spikes are visible and alertable
+ *  in the Cloudflare dashboard. Never throws — metrics must not break uploads. */
+const recordOutcome = (env: Env, outcome: string, bytes: number) => {
+  try { env.UPLOAD_METRICS?.writeDataPoint({ blobs: [outcome], doubles: [bytes] }); } catch { /* non-fatal */ }
+};
 
 const MAX_BYTES = 5 * 1024 * 1024; // movies + bundled addons stay small — 5MB cap keeps abuse bounded
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -121,20 +149,26 @@ export const shareCacheShard = (key: string) => {
  *  user keeps one link max. */
 async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const len = Number(request.headers.get('content-length') || 0);
-  if (!len || len > MAX_BYTES) return json({ error: 'too_large' }, 413, request);
+  if (!len || len > MAX_BYTES) { recordOutcome(env, 'too_large', len); return json({ error: 'too_large' }, 413, request); }
   const body = await request.arrayBuffer();
-  if (body.byteLength < 64 || body.byteLength > MAX_BYTES) return json({ error: 'too_large' }, 413, request);
+  if (body.byteLength < 64 || body.byteLength > MAX_BYTES) { recordOutcome(env, 'too_large', body.byteLength); return json({ error: 'too_large' }, 413, request); }
   const b = new Uint8Array(body, 0, Math.min(4, body.byteLength));
   const chunky = String.fromCharCode(...b) === 'CHN2' || String.fromCharCode(...b) === '2NHC';
   const zip = b[0] === 0x50 && b[1] === 0x4b; // PK — a .zip movie bundle
-  if (!chunky && !zip) return json({ error: 'bad_file' }, 415, request);
+  if (!chunky && !zip) { recordOutcome(env, 'bad_file', body.byteLength); return json({ error: 'bad_file' }, 415, request); }
+
+  const clientIp = request.headers.get('cf-connecting-ip') || '';
+  if (!(await verifyTurnstile(env, request.headers.get('cf-turnstile-response'), clientIp))) {
+    recordOutcome(env, 'bot', body.byteLength);
+    return json({ error: 'bot_check' }, 403, request);
+  }
 
   // gate the upload through the uploader's own DO instance — DEV_LOCAL
   // dev skips the limits entirely
   const ip = request.headers.get('cf-connecting-ip') || 'unknown'; // missing-IP clients share one bucket — non-local, still bounded
   const limiter = isLocal(env) ? null : env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(rateLimitKey(ip)));
   const gate = limiter ? await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>() : { ok: true };
-  if (!gate.ok) return json({ error: gate.reason }, 429, request);
+  if (!gate.ok) { recordOutcome(env, gate.reason || 'limit', body.byteLength); return json({ error: gate.reason }, 429, request); }
 
   const id = Array.from(crypto.getRandomValues(new Uint8Array(8)))
     .map((v) => '0123456789abcdefghijklmnopqrstuvwxyz'[v % 36]).join('');
@@ -146,11 +180,13 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
       httpMetadata: { contentType: 'application/octet-stream' },
     });
   } catch (e) {
+    recordOutcome(env, 'error', body.byteLength);
     if (limiter) ctx.waitUntil(limiter.fetch('https://rl/release', { method: 'POST' }).catch(() => {})); // un-hold the in-flight slot
     throw e;
   }
   if (limiter) ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST', body: JSON.stringify({ key }) }).catch(() => {}));
   if (gate.replace && gate.replace !== key) ctx.waitUntil(env.MOVIES.delete(gate.replace).catch(() => {})); // one live file per uploader
+  recordOutcome(env, 'ok', body.byteLength);
   return json({ key, replaced: !!gate.replace }, 200, request);
 }
 

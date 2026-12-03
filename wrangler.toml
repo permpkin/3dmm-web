@@ -44,6 +44,12 @@ run_worker_first = [
 binding = "MOVIES"
 bucket_name = "3dmm-movies"
 
+# Upload-outcome metrics (ok/busy/limit/too_large/bad_file/error + bytes) —
+# queryable in the dashboard under Analytics Engine so 429 spikes can alert
+[[analytics_engine_datasets]]
+binding = "UPLOAD_METRICS"
+dataset = "upload_outcomes"
+
 [[durable_objects.bindings]]
 name = "SHARE_CACHE"
 class_name = "ShareCache"

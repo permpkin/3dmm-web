@@ -176,6 +176,8 @@
     "copyManual": "couldn't copy — the link is selected, press ctrl+c",
     "expiry": "share links expire 7 days after upload; uploading again replaces your previous link. share the file directly if it needs to live longer.",
     "failed": "couldn't upload — {err}",
+    "botCheck": "the anti-bot check failed — try again",
+    "botCheckFailed": "the anti-bot check couldn't run — check your connection",
     "tooLarge": "this movie is too large to share — the upload limit is 5mb",
     "dailyLimit": "upload limit reached, try again tomorrow",
     "busy": "an upload is already in progress — try again in a moment"
