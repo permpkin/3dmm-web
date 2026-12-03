@@ -214,7 +214,12 @@ export class UiRoot extends Element {
       const p = this._toVirtual(e);
       const hit = appState.pendingPlacement?.placement?.view || this.topView?.hitTest(p.x, p.y); // placement mouse-tracks the stage even outside its rect
       this.captured = hit;
-      if (hit) { c.setPointerCapture?.(e.pointerId); this._walkUp(hit, 'onPointerDown', p); }
+      if (hit) {
+        if (document.pointerLockElement !== c) { // pointer lock already captures — setPointerCapture throws InvalidStateError there
+          try { c.setPointerCapture?.(e.pointerId); } catch { /* stale/inactive pointer id — capture is best-effort */ }
+        }
+        this._walkUp(hit, 'onPointerDown', p);
+      }
     });
     c.addEventListener('pointermove', (e) => {
       const p = this._toVirtual(e);
