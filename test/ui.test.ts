@@ -137,11 +137,16 @@ describe('balloon skins', () => {
 });
 
 describe('boot failure surface', () => {
-  it('shows the retry button only for retryable fatal boot failures', async () => {
+  it('arms a reload button for connection failures and a help link for WebGL', async () => {
     const { bootView } = await import('../src/app/ui/bootView.ts');
-    bootView.fail('content missing', true);
-    expect(bootView.retryButton.visible).toBe(true);
-    bootView.fail('webgl missing');
-    expect(bootView.retryButton.visible).toBe(false);
+    bootView.fail('connection lost', { label: 'click here to retry connection' });
+    expect(bootView.actionButton.visible).toBe(true);
+    expect(bootView.actionButton.href).toBeNull();
+    expect(bootView.actionButton.label).toBe('click here to retry connection');
+    bootView.fail('webgl missing', { label: 'how to enable webgl', href: 'https://get.webgl.org/troubleshooting/' });
+    expect(bootView.actionButton.visible).toBe(true);
+    expect(bootView.actionButton.href).toBe('https://get.webgl.org/troubleshooting/');
+    bootView.fail('plain fatal');
+    expect(bootView.actionButton.visible).toBe(false);
   });
 });

@@ -3,9 +3,10 @@
     "loading": "warming up",
     "palette": "loading palette",
     "pack": "loading asset pack",
-    "webglFailed": "This browser can't run 3D graphics. Try Chrome or Edge with hardware acceleration on.",
-    "contentFailed": "Movie content failed to load — check your connection.",
-    "retry": "retry"
+    "webglFailed": "WebGL needs to be enabled to continue — turn on hardware acceleration in your browser settings.",
+    "webglHelp": "how to enable webgl",
+    "contentFailed": "Couldn't connect — check your internet connection.",
+    "retryConnection": "click here to retry connection"
   },
   "pack": {
     "noFiles": "no files array",

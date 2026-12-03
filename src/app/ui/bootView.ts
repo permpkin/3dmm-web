@@ -6,14 +6,30 @@ import { textureCache } from './textureCache.ts';
 import { localizer } from '../localization.ts';
 import { CURSORS } from './cursorManager.ts';
 
-/** Retry button shown after a fatal boot-asset failure — reloads the page so
- *  boot reruns from a clean module state. */
-class BootRetryButton extends Element {
+/** Action button shown with a fatal boot notice — either reloads the page
+ *  (connection retry: boot reruns from a clean module state) or opens an
+ *  external help page in a new tab (WebGL instructions). */
+class BootActionButton extends Element {
   constructor() {
     super(UI_WIDTH / 2 - 55, 292, 110, 30);
     this.cursor = CURSORS.pointer;
     this.visible = false;
     this.hover = false;
+    this.label = '';
+    this.href = null;
+  }
+  /** Show with `label`, centered under the notice; `href` opens in a new tab,
+   *  otherwise the click reloads the page. */
+  configure(label, href = null) {
+    this.label = label; this.href = href;
+    const font = "bold 14px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+    let textW = label.length * 8; // rough fallback when no canvas measurer exists (tests)
+    try {
+      const ctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+      if (ctx) { ctx.font = font; const w = ctx.measureText(label)?.width; if (w > 0) textW = Math.ceil(w); }
+    } catch { /* fall back to the rough estimate */ }
+    this.w = textW + 32; this.x = (UI_WIDTH - this.w) / 2;
+    this.visible = true; this.dirty();
   }
   /** Paint a simple high-contrast button over the dimmed splash. */
   draw(ctx) {
@@ -22,14 +38,14 @@ class BootRetryButton extends Element {
     ctx.strokeStyle = '#d8d8d8'; ctx.strokeRect(0.5, 0.5, this.w - 1, this.h - 1);
     ctx.fillStyle = '#fff'; ctx.font = "bold 14px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(localizer.translate('boot.retry'), this.w / 2, this.h / 2 + 1);
+    ctx.fillText(this.label, this.w / 2, this.h / 2 + 1);
   }
   /** Hover brighten. */
   onPointerEnter() { this.hover = true; this.dirty(); }
   /** Remove the hover face. */
   onPointerLeave() { this.hover = false; this.dirty(); }
-  /** Retry boot from scratch. */
-  onClick() { location.reload(); }
+  /** Open the help page or retry boot from scratch. */
+  onClick() { if (this.href) window.open(this.href, '_blank', 'noopener'); else location.reload(); }
 }
 
 /** Boot splash — owns the canvas until `done()` pops it; `show(name)` swaps
@@ -96,7 +112,7 @@ class BootView extends View {
         lines.forEach((l, i) => ctx.fillText(l, this.w / 2, y0 + i * lh));
       }
     })._root = this;
-    this.retryButton = this.add(new BootRetryButton());
+    this.actionButton = this.add(new BootActionButton());
   }
 
   segments: { w: number; f: number }[] = [];
@@ -104,8 +120,15 @@ class BootView extends View {
   /** Dismiss the splash — fades the canvas BootView off the stack. */
   done = () => uiRoot.pop('fade');
 
-  /** Fatal boot failure — drop the progress UI and paint `msg` instead. */
-  fail = (msg, retry = false) => { this.progress = -1; this.fatal = msg; this.retryButton.visible = retry; this.invalidate(); };
+  /** Fatal boot failure — drop the progress UI and paint `msg` instead.
+   *  `button` is `{label, href?}`: with href the button opens that page in a
+   *  new tab, without it the button reloads (the connection retry). */
+  fail = (msg, button = null) => {
+    this.progress = -1; this.fatal = msg;
+    this.actionButton.visible = false;
+    if (button) this.actionButton.configure(button.label, button.href ?? null);
+    this.invalidate();
+  };
 
   /** Arm a weighted progress segment; returns a ticker (fraction, caption?). */
   segment = (w) => {

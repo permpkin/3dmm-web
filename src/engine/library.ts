@@ -8,9 +8,13 @@ import { parseTemplate, parseMtrl, parseBkgd, parseCamera, parseTdf, parseMsnd }
 export const CONTENT_FILES = ['TMPLS.3CN', 'BKGDS.3CN', 'MTRLS.3CN', 'TDFS.3CN', 'SNDS.3CN'];
 
 
-/** Fetch a binary body with one retry — network failures often surface while
+/** Boot items may be retried this many times after their first failure —
+ *  requeued behind the items that still have a chance to load. */
+export const BOOT_MAX_RETRIES = 3;
+
+/** Fetch a binary body with retries — network failures often surface while
  *  the body streams, so the retry wraps the whole read, not just fetch(). */
-export const fetchBytesWithRetry = async (url, onProgress?, attempts = 2) => {
+export const fetchBytesWithRetry = async (url, onProgress?, attempts = BOOT_MAX_RETRIES + 1) => {
   let err;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -36,6 +40,38 @@ export const fetchBytesWithRetry = async (url, onProgress?, attempts = 2) => {
   throw err;
 };
 
+/** Boot load queue — workers pull `{key}` units and run `load(key)`. A failed
+ *  unit goes to the END of the queue (the mobile-Safari "TypeError: Load
+ *  failed" case is often one bad connection, so the rest of the boot payload
+ *  should load first); after BOOT_MAX_RETRIES retries it settles as failed.
+ *  Returns a Map key -> {ok, result?, error?}; never rejects — the caller
+ *  decides which failures are fatal. `onSettled(key, settledCount, total)`
+ *  reports units that will not run again (success OR exhausted). */
+export const runLoadQueue = async (keys, concurrency, load, onSettled?) => {
+  const queue = keys.map((key) => ({ key, failures: 0 }));
+  const settled = new Map();
+  let settledCount = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length || 1)) }, async () => {
+    for (;;) {
+      const item = queue.shift();
+      if (!item) return;
+      try {
+        settled.set(item.key, { ok: true, result: await load(item.key) });
+      } catch (error) {
+        item.failures++;
+        if (item.failures <= BOOT_MAX_RETRIES) {
+          queue.push(item); // retry after everything still queued
+          await new Promise((r) => setTimeout(r, 300)); // no hot-spin when the network is down
+          continue;
+        }
+        settled.set(item.key, { ok: false, error });
+      }
+      onSettled?.(item.key, ++settledCount, keys.length);
+    }
+  }));
+  return settled;
+};
+
 /** Content library — owns the parsed .3CN files and per-chunk parse caches.
  *  `template(tag)`, `bkgd(tag)`, `mtrl(tag)`, `tdf(tag)`, `msnd(tag)` resolve a
  *  {ctg, cno, sid} tag to its parsed chunk; `setMovie` swaps in the open movie
@@ -57,11 +93,17 @@ export class Library {
   /** Fetch and parse all CONTENT_FILES via `resolve(name) -> url`, reporting
    *  streamed byte progress as `onProgress(name, loaded, total)`. */
   static async load(resolve, onProgress?) {
+    // sequential queue — one fetch (and one progress caption) at a time; a
+    // file whose fetch fails requeues behind the rest instead of failing boot
+    const settled = await runLoadQueue(CONTENT_FILES, 1,
+      (n) => fetchBytesWithRetry(resolve(n), onProgress ? (got, tot) => onProgress(n, got, tot) : null, 1));
     const files = [];
-    for (const n of CONTENT_FILES) { // sequential — one fetch (and one progress caption) at a time
-      const buf = await fetchBytesWithRetry(resolve(n), onProgress ? (got, tot) => onProgress(n, got, tot) : null);
+    for (const n of CONTENT_FILES) {
+      const item = settled.get(n);
+      if (!item?.ok) throw item?.error ?? new Error(`${n} failed to load`);
+      const buf = item.result;
       const magic = String.fromCharCode(...buf.subarray(0, 4));
-      if (magic !== 'CHN2' && magic !== '2NHC')
+      if (magic !== 'CHN2' && magic !== '2NHC') // a wrong-body response won't fix itself — no retry
         throw new Error(`${n} missing or invalid — content files stream from the upstream repo`);
       files.push(new ChunkyFile(buf, n));
     }
