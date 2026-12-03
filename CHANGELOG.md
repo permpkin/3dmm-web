@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0 — 2026-12-04
+
+Share-upload hardening + a changelog viewer:
+
+- Click the version strip in the studio's bottom corner to open a
+  scrollable changelog — everything in this file, inside the app
+- Share uploads are now protected by an invisible bot check (Cloudflare
+  Turnstile) once the site keys are configured — real users see no
+  extra steps
+- Booting tells you what to do when things go wrong: WebGL being off
+  shows the hardware-acceleration fix with a link to instructions, and
+  a connection failure offers a click-to-retry button — neither one
+  reports a false alarm error
+- Flaky boot fetches now move to the back of the queue and retry up to
+  three times before giving up, so one slow asset pack doesn't hold up
+  the rest
+- Fixed a crash that broke actor placement entirely when the pointer
+  lock was active (InvalidStateError on click)
+
+Behind the scenes: crafted zip bombs are rejected before inflating —
+the 50mb cap now measures decompressed size correctly and entries over
+100:1 compression are refused — upload outcomes (ok/busy/limit/too
+large/bad file/bot) are recorded to an Analytics Engine dataset so a
+429 spike can alert, and share uploads verify the Turnstile token
+server-side when configured
+
 ## 0.4.0 — 2026-12-04
 
 Actors place and move like the original 3D Movie Maker:
