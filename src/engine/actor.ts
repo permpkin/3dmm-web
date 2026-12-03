@@ -798,6 +798,57 @@ export class Actor {
     return M.mul(ts, tr);
   }
 
+  /** Circular weighted average of two angles — `w` weights `a1`. */
+  static _avgAngle(a1, a2, w) {
+    const turn = Math.PI * 2;
+    let d = (a1 - a2) % turn;
+    if (d > Math.PI) d -= turn;
+    else if (d < -Math.PI) d += turn;
+    return a2 + d * w;
+  }
+
+  /** The placement tool's whole-subroute move (the original's FMoveRoute with
+   *  fmafEntireSubrte|fmafOrient): the Add event's position is translated, its
+   *  orientation is speed-weighted toward the movement direction, and sharp
+   *  orientation changes damp the translation. Returns true when it moved. */
+  movePlacement(dx, dy, dz, ground = false) {
+    if (!dx && !dy && !dz) return false;
+    const ev = this.events[this.iaevAddCur];
+    if (ev?.aet !== AET.Add) return false;
+    const y0 = this.xyz.y + this.dxyzRte.y;
+    if (ground && y0 >= 0 && y0 + dy < 0) dy = -y0; // clamp exactly at the floor crossing
+    if (!this.template.isTdt) {
+      const len = Math.hypot(dx, dy, dz), weight = Math.min(1, Math.max(0.1, len / 3)); // kdwrFast=3, min weight=0.1
+      const dwr = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) + 1;
+      const rx = dx / dwr, rz = dz / dwr;
+      // The original's _ApplyRotFromVec zeroes the pitch output on this path
+      // (a `*pxa = aZero` typo for pza), so placement only ever yaws the actor;
+      // vertical motion damps any nonzero pitch back toward upright instead.
+      let txa = 0, tya = 0, rotX = false, rotY = false;
+      if ((this.grfactn & FACTN_ROTY) && (dx || dz)) { tya = Math.atan2(rx, rz); rotY = true; }
+      if ((this.grfactn & FACTN_ROTX) && dy) rotX = true; // target stays txa=0 per the original
+      if (rotX) ev.data.xa = Actor._avgAngle(txa, ev.data.xa, weight);
+      if (rotY) ev.data.ya = Actor._avgAngle(tya, ev.data.ya, weight);
+      // Fast direction changes scale translation down by a bounded inverse of
+      // the residual angular change (angles measured in turns, clamped 0.1..0.4).
+      if (rotX || rotY) {
+        const turn = Math.PI * 2, diff = (a, b) => {
+          let d = Math.abs((a - b) % turn) / turn;
+          return Math.min(d, 1 - d);
+        };
+        const drx = rotX ? diff(txa, ev.data.xa) : 0, dry = rotY ? diff(tya, ev.data.ya) : 0;
+        const dwra = Math.min(0.4, Math.max(0.1, Math.hypot(drx, dry)));
+        const k = (1 / dwra) / 10; // krAngleMinRcp = 10
+        dx *= k; dy *= k; dz *= k;
+      }
+    }
+    ev.data.x += dx; ev.data.y += dy; ev.data.z += dz;
+    this.dxyzSubRte = { x: this.dxyzSubRte.x + dx, y: this.dxyzSubRte.y + dy, z: this.dxyzSubRte.z + dz };
+    this._updateXyzRte();
+    this._positionBody();
+    return !!(dx || dy || dz);
+  }
+
   /** Rotate `m` toward the route tangent — averages a few preceding segment
    *  directions so the actor faces where it's heading. */
   _calcRteOrient(m) {

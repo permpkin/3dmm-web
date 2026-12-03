@@ -204,7 +204,7 @@ export const createRenderer = (canvas, basePalette) => {
  *  background image + depth, palette-mapped actor shading, light-space shadow
  *  maps, scene transitions, antialiasing, and the textbox overlay.
  *  `render(moviePlayer, t)` draws a frame; `beginFrame`/`snapshot` bracket
- *  interpolation and transitions; `pickActor`/`groundPoint`/`viewPlanePoint`/
+ *  interpolation and transitions; `pickActor`/`mouseDeltaToWorld`/
  *  `actorScreenRect` are the editor's pointer helpers. */
 export class Renderer {
   [k: string]: any; // transient fields — real declarations can replace incrementally
@@ -286,7 +286,7 @@ export class Renderer {
     this._lightDir = new THREE.Vector3(0.3, -1, 0.3); // shadow cast direction (away from key light)
     this._ray = new THREE.Raycaster(); // editor picking/drag helpers
     this._ndc = new THREE.Vector2();
-    this._pv = new THREE.Vector3(); this._pv2 = new THREE.Vector3();
+    this._pv = new THREE.Vector3();
     this._pm4 = new THREE.Matrix4();
     // selection: 3D bounding box in world space around the selected actor
     this.selActor = null;
@@ -548,24 +548,26 @@ export class Renderer {
     return hits.length ? hits[0].object._actor : null;
   }
 
-  /** View-ray ∩ world ground plane y=y (XZ drag / placement). Live until next call. */
-  groundPoint(nx, ny, y = 0) {
-    this._ray.setFromCamera(this._ndc.set(nx, ny), this.camera);
-    const { origin: o, direction: d } = this._ray.ray;
-    if (Math.abs(d.y) < 1e-6) return null;
-    const t = (y - o.y) / d.y;
-    return t > 0 ? this._pv.copy(d).multiplyScalar(t).add(o) : null;
-  }
-
-  /** View-ray ∩ camera-facing plane through world point p (XY drag). Live until next call. */
-  viewPlanePoint(nx, ny, p) {
-    this._ray.setFromCamera(this._ndc.set(nx, ny), this.camera);
-    const n = this._pv2.setFromMatrixColumn(this.camera.matrixWorld, 2).negate();
-    const { origin: o, direction: d } = this._ray.ray;
-    const den = n.dot(d);
-    if (Math.abs(den) < 1e-6) return null;
-    const t = (this._pv.set(p.x, p.y, p.z).sub(o).dot(n)) / den;
-    return t > 0 ? this._pv.copy(d).multiplyScalar(t).add(o) : null;
+  /** Mouse pixel delta -> world-space actor movement, following the original's
+   *  camera-yaw-only mouse matrix: level cameras and cameras pitched toward the
+   *  horizon behave identically, unlike ray/ground-plane intersection. `dy` is
+   *  positive upward; `dz` is positive for the up arrow. */
+  mouseDeltaToWorld(dx, dy, dz, actor, { xy = false, record = false } = {}) {
+    const e = this.camera.matrixWorld.elements;
+    const fx = -e[8], fz = -e[10]; // camera forward projected onto XZ
+    let sin = 0, cos = 1;
+    const fl = Math.hypot(fx, fz);
+    if (fl > 1e-6) { sin = -fx / fl; cos = -fz / fl; } // forward = (-sin,0,-cos)
+    else { // steep view: recover the yaw from camera-right instead
+      const rx = e[0], rz = e[2], rl = Math.hypot(rx, rz);
+      if (rl > 1e-6) { cos = rx / rl; sin = -rz / rl; }
+    }
+    const zActor = actor ? actor.xyz.z + actor.dxyzRte.z : 0;
+    const scale = (record ? 0.20 : 0.02) * Math.max(1, Math.abs(zActor - e[14]) / 100) * 1.1;
+    const sx = dx * scale, sy = dy * scale, sz = dz * scale;
+    return xy
+      ? { x: cos * sx - sin * sz, y: sy, z: -sin * sx - cos * sz }
+      : { x: cos * sx - sin * sy, y: sz, z: -sin * sx - cos * sy };
   }
 
   /** Projected pixel rect (w,h viewport) of an actor's model bounding boxes, or null. */

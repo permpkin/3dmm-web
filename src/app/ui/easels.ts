@@ -23,7 +23,7 @@ import { StudioButton, TextElement, TextField } from './widgets.ts';
 import { textureCache } from './textureCache.ts';
 import { studioHost } from './studio.ts';
 import { localizer } from '../localization.ts';
-import { CURSORS } from './cursorManager.ts';
+import { CURSORS, cursorManager } from './cursorManager.ts';
 import { uiSounds } from './uiSounds.ts';
 
 // --- scene sorter easel ------------------------------------------------------
@@ -727,9 +727,9 @@ export class SpletterEasel extends EaselView {
           playbackLoop.drawFrame();
         } });
       modalSlot.close();
-    } else { // new text: the insert happens at the drop point
-      appState.setPendingPlacement({ tdt: { text, tdts: spletter.tdts, tagTdf: spletter.tagTdf, tagMtrl: spletter.mtrlDirty ? spletter.tagMtrl : null } });
-      if (appState.editorTools.view) appState.editorTools.view.cursor = CURSORS.crosshair;
+    } else { // new text: insert at the authored point, then mouse-place it
+      if (movieEdits.beginPlacement({ tdt: { text, tdts: spletter.tdts, tagTdf: spletter.tagTdf, tagMtrl: spletter.mtrlDirty ? spletter.tagMtrl : null } })) { cursorManager.hidePointer(); cursorManager.lockPointer({ x: 48, y: 100, w: 544, h: 306 }); }
+      if (appState.editorTools.view) appState.editorTools.view.cursor = CURSORS.none;
       modalSlot.close(); playbackLoop.drawFrame();
     }
   }

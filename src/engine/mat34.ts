@@ -15,6 +15,10 @@ export function mul(a, b) {
   return r;
 }
 
+/** Yaw encoded in a matrix's forward XZ projection — cameras have no roll,
+ *  so pitch does not change this ratio. */
+export const yaw = (m) => Math.atan2(m[6], m[8]);
+
 /** Rotation of `a` radians about the X axis. */
 export function rotX(a) { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, s, 0, -s, c, 0, 0, 0]; }
 /** Rotation of `a` radians about the Y axis. */

@@ -47,6 +47,7 @@ export class UiRoot extends Element {
     this.dirtyAll = false;
     this.hover = null;
     this.captured = null;       // element holding pointer capture
+    this.lockX = null; this.lockY = null; // virtual pointer while pointer lock emulates the original's warp
     this.anim = new Animator(() => this.invalidate());
     this._raf = 0;
     canvas.width = UI_WIDTH; canvas.height = UI_HEIGHT;
@@ -180,7 +181,20 @@ export class UiRoot extends Element {
   /** Map a DOM pointer event to virtual 640x480 coords. */
   _toVirtual(e) {
     const r = this.canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width * UI_WIDTH, y: (e.clientY - r.top) / r.height * UI_HEIGHT, src: e };
+    const mx = (e.movementX || 0) / r.width * UI_WIDTH, my = (e.movementY || 0) / r.height * UI_HEIGHT;
+    if (document.pointerLockElement === this.canvas) { // locked mice report frozen client coords — track the virtual cursor ourselves
+      const b = cursorManager.lockBounds || { x: 0, y: 0, w: UI_WIDTH, h: UI_HEIGHT };
+      if (this.lockX === null) { this.lockX = b.x + b.w / 2; this.lockY = b.y + b.h / 2; } // original warps to the capture center
+      else {
+        this.lockX += mx; this.lockY += my;
+        if (this.lockX <= b.x + 50 || this.lockX >= b.x + b.w - 50 || this.lockY <= b.y + 50 || this.lockY >= b.y + b.h - 50) {
+          this.lockX = b.x + b.w / 2; this.lockY = b.y + b.h / 2; // edge -> recenter, so capture never escapes the stage
+        }
+      }
+      return { x: this.lockX, y: this.lockY, mx, my, src: e };
+    }
+    this.lockX = this.lockY = null;
+    return { x: (e.clientX - r.left) / r.width * UI_WIDTH, y: (e.clientY - r.top) / r.height * UI_HEIGHT, mx, my, src: e };
   }
 
   /** Install the pointer handlers — capture on down, hover + cursor on move,
@@ -198,13 +212,15 @@ export class UiRoot extends Element {
     c.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') e.preventDefault(); // no compat-mouse / dbl-tap-zoom side effects
       const p = this._toVirtual(e);
-      const hit = this.topView?.hitTest(p.x, p.y);
+      const hit = appState.pendingPlacement?.placement?.view || this.topView?.hitTest(p.x, p.y); // placement mouse-tracks the stage even outside its rect
       this.captured = hit;
       if (hit) { c.setPointerCapture?.(e.pointerId); this._walkUp(hit, 'onPointerDown', p); }
     });
     c.addEventListener('pointermove', (e) => {
       const p = this._toVirtual(e);
       if (this.captured) { this._walkUp(this.captured, 'onPointerMove', p); return; }
+      const placementView = appState.pendingPlacement?.placement?.view;
+      if (placementView) { this._walkUp(placementView, 'onPointerMove', p); return; }
       const hit = this.topView?.hitTest(p.x, p.y) || null;
       if (hit !== this.hover) { this.hover?.onPointerLeave(); hit?.onPointerEnter(); this.hover = hit; }
       cursorManager.apply(hit);

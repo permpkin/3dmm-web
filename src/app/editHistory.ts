@@ -15,8 +15,12 @@ export class EditHistory {
   mode = 'u'; // 'u' = next press undos, 'r' = redos
 
   /** Run op.do() now and push it as the next undoable step (clears the redo stack). */
-  executeOperation = (op) => {
-    textboxEdits.endTextboxSnapshot(); op.do();
+  executeOperation = (op) => { op.do(); this.recordOperation(op); };
+
+  /** Push an already-executed op as the next undoable step — placement runs
+   *  live first so the actor can follow the mouse before the click commits. */
+  recordOperation = (op) => {
+    textboxEdits.endTextboxSnapshot();
     telemetry.track('edit_op');
     this.undos.push(op); this.redos.length = 0; this.mode = 'u';
     movieDocument.markDocumentDirty(); this.syncUndoButton();

@@ -14,7 +14,7 @@ import { thumbnails } from '../thumbnails.ts';
 import { localizer } from '../localization.ts';
 import { RecorderEasel } from './easels.ts';
 import { ModalView, modalSlot } from './modal.ts';
-import { CURSORS } from './cursorManager.ts';
+import { CURSORS, cursorManager } from './cursorManager.ts';
 import { uiSounds } from './uiSounds.ts';
 
 /** Per-kind browser layouts — book skin, grid geometry, and button slots,
@@ -156,9 +156,9 @@ export class AssetBrowserView extends ModalView {
     }
     if (kind === 'bkgd') movieEdits.editBackground(item.cno, item.name); // fills an empty scene, else inserts a new one
     else if (kind === 'cam') movieEdits.editCamera(item.cameraIndex); // rewrites the current ChngCamera event
-    else if (kind === 'actor' || kind === 'prop') { // pick template -> click stage to place
-      appState.setPendingPlacement({ cno: item.cno, name: item.name });
-      if (appState.editorTools.view) appState.editorTools.view.cursor = CURSORS.crosshair;
+    else if (kind === 'actor' || kind === 'prop') { // pick template -> actor follows the mouse until click+release
+      if (movieEdits.beginPlacement({ cno: item.cno, name: item.name })) { cursorManager.hidePointer(); cursorManager.lockPointer({ x: 48, y: 100, w: 544, h: 306 }); }
+      if (appState.editorTools.view) appState.editorTools.view.cursor = CURSORS.none;
     } else if (kind === 'scene') { playbackLoop.setPlaying(false); appState.moviePlayer.loadScene(item.sceneIndex); }
     modalSlot.close(); playbackLoop.drawFrame();
   }

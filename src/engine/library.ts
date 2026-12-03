@@ -117,6 +117,9 @@ export class Library {
     return { sid: 'rt', ctg: 'TMPL', cno };
   }
 
+  /** Drop an unreferenced runtime template (a cancelled 3D-text placement). */
+  removeTemplate(tag) { if (tag?.sid === 'rt') this._rtmpl.delete(tag.cno); }
+
   /** Resolve a TMPL tag to its parsed actor/prop template (runtime templates win). */
   template(tag) {
     const rt = this._rtmpl.get(tag.cno);

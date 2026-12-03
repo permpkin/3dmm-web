@@ -1,5 +1,6 @@
 import { SEVT, AET } from '../../format/movie.ts';
 import { makeTdtTemplate } from '../../format/content.ts';
+import { yaw as matrixYaw } from '../../engine/mat34.ts';
 import { playbackLoop } from '../playbackLoop.ts';
 import { appState } from '../appState.ts';
 import { editHistory } from '../editHistory.ts';
@@ -112,18 +113,20 @@ export class MovieEdits {
            undo: () => this.restoreActor(s, chid, snap, f0) });
 }
 
-  /** Insert an actor at the current frame — a fresh record with Add+Actn
-   *  events plus the scene's AddActr event. `after(chid)` runs follow-up
-   *  edits inside the same undo op (used by 3D text to set its costume). */
-  insertActor = (tagTmpl, name, anid, p, after?) => {
+  /** Prepare an actor insert at the current frame — a fresh record with
+   *  Add+Actn events plus the scene's AddActr event. Placement executes the
+   *  op immediately but records it only when the click commits. */
+  prepareActorInsert = (tagTmpl, name, anid, p, after?) => {
   const s = appState.moviePlayer.scene, nfrm = appState.moviePlayer.frame;
-  if (!s) return;
+  if (!s) return null;
   const chid = s.actors.size ? Math.max(...s.actors.keys()) + 1 : 0;
   const arid = s.actors.size ? Math.max(...[...s.actors.values()].map((a) => a.arid)) + 1 : 0;
+  const cam = appState.moviePlayer.camera, ya = cam ? matrixYaw(cam.matrix) : 0; // original: new actors face the camera
+  const addPose = { x: p.x, y: p.y, z: p.z, xa: 0, ya, za: 0 }; // placement updates this before the op is recorded
   const mk = () => ({ cno: chid, arid, nfrmFirst: nfrm, nfrmLast: s.nfrmLast,
     dxyzFullRte: { x: 0, y: 0, z: 0 }, tagTmpl, route: [{ x: 0, y: 0, z: 0, dwr: 0 }],
     events: [
-      { aet: AET.Add, nfrm, rtel: { irpt: 0, dwrOffset: 0, dnfrm: 0 }, data: { x: p.x, y: p.y, z: p.z, xa: 0, ya: 0, za: 0 } },
+      { aet: AET.Add, nfrm, rtel: { irpt: 0, dwrOffset: 0, dnfrm: 0 }, data: { ...addPose } },
       { aet: AET.Actn, nfrm, rtel: { irpt: 0, dwrOffset: 0, dnfrm: 0 }, data: { anid, celn: 0 } },
     ], name });
   const add = () => {
@@ -138,23 +141,101 @@ export class MovieEdits {
     for (const l of [s.startEvents, s.frameEvents]) { const j = l.findIndex((e) => e.sevt === SEVT.AddActr && e.data === chid); if (j >= 0) l.splice(j, 1); }
     appState.setSelectedChildId(-1); appState.moviePlayer.loadScene(appState.moviePlayer.sceneIndex); appState.moviePlayer.gotoFrame(Math.min(nfrm, s.nfrmLast));
   };
-  editHistory.executeOperation({ do: add, undo: rem });
+  return { chid, tagTmpl, op: { do: add, undo: rem },
+    capturePose: () => { const a = appState.moviePlayer.actors.get(chid), ev = a?.events?.[a.iaevAddCur]; if (ev?.aet === AET.Add) Object.assign(addPose, ev.data); } };
 }
-  /** Picker placement — click on stage drops the picked actor/prop template
-   *  at `p` with its first action. */
-  placeActor = (item, p) => {
+
+  /** Insert an actor as one undoable edit. `after(chid)` runs follow-up edits
+   *  inside the same undo op (used by 3D text to set its costume). */
+  insertActor = (tagTmpl, name, anid, p, after?) => {
+  const ins = this.prepareActorInsert(tagTmpl, name, anid, p, after);
+  if (ins) editHistory.executeOperation(ins.op);
+  return ins;
+}
+
+  /** Placement-point cycling state per scene — the original keeps it on the
+   *  placed background object; camera content is shared across scenes here. */
+  _actorPlaceState = new WeakMap();
+  _placeState(scene) { let st = this._actorPlaceState.get(scene); if (!st) { st = { next: 0, last: -1 }; this._actorPlaceState.set(scene, st); } return st; }
+
+  /** The camera's next authored placement point, cycling primary then extra
+   *  APOS entries exactly as the original background object does. */
+  nextActorPlacePoint = (cam, scene) => {
+  const st = this._placeState(scene), next = st.next, apos = next ? cam.extraApos[next - 1] : cam.apos;
+  st.last = next;
+  if (cam.extraApos?.length) st.next = (next + 1) % (cam.extraApos.length + 1);
+  if (apos[0] || apos[1] || apos[2]) return { x: apos[0], y: apos[1], z: apos[2] };
+  // Zero APOS = unauthored: project the old default camera-space point
+  // (0,0,-25), clamped inside the far plane, onto the world floor.
+  let z = -25;
+  if (Math.abs(z) > cam.yon) z = -(cam.yon + cam.hither) / 2;
+  const m = cam.matrix;
+  return { x: z * m[6] + m[9], y: 0, z: z * m[8] + m[11] };
+}
+  /** The actor was moved away during placement — reuse the same authored slot. */
+  reuseActorPlacePoint = (cam, scene) => { const st = this._placeState(scene); if (st.last >= 0) st.next = st.last; };
+
+  /** Template/costume data for a pending actor, prop, or 3D-text placement. */
+  _placementSpec = (item) => {
+  if (item.tdt) {
+    const state = item.tdt, template = makeTdtTemplate(appState.contentLibrary, state.text, state.tdts, state.tagTdf);
+    return { tagTmpl: appState.contentLibrary.addTemplate(template), name: state.text, anid: 0, tdt: true,
+      after: (chid) => { if (state.tagMtrl) appState.moviePlayer.actors.get(chid)?.setCostumeCore(0, state.tagMtrl, 0, false); } };
+  }
   const tagTmpl = { sid: 2, ctg: 'TMPL', cno: item.cno };
   let anid = 0;
   try { const t = appState.contentLibrary.template(tagTmpl); anid = t.chunkyFile.kidsOf('TMPL', t.cno, 'ACTN')[0]?.chid ?? 0; } catch { /* template w/o actions */ }
-  this.insertActor(tagTmpl, item.name || '', anid, p);
+  return { tagTmpl, name: item.name || '', anid, tdt: false, after: null };
 }
-  /** Spletter insert — builds a runtime 3D-text template, registers it with
-   *  the library, inserts the actor, and applies the easel's costume pick. */
+
+  /** Start original-style placement: insert at the camera-authored point now;
+   *  the live actor then follows relative mouse movement until click+release
+   *  commits the already-running insert op (or Escape cancels it). */
+  beginPlacement = (item) => {
+  const player = appState.moviePlayer, cam = player?.camera;
+  if (!player?.scene || !cam) return null;
+  const spec = this._placementSpec(item), p = this.nextActorPlacePoint(cam, player.scene);
+  if (spec.tdt) p.y += 10; // original: 3D text starts one meter above the floor
+  const prep = this.prepareActorInsert(spec.tagTmpl, spec.name, spec.anid, p, spec.after);
+  if (!prep) return null;
+  prep.op.do();
+  const actor = player.actors.get(prep.chid);
+  if (!actor) return null;
+  appState.setPendingPlacement({ ...item, placement: { kind: 'placement', prep, actor, camera: cam, scene: player.scene, view: appState.editorTools.view, lastX: null, lastY: null, moveKeyTime: performance.now(), mouseDown: false, moved: false } });
+  return appState.pendingPlacement;
+}
+
+  /** Commit the live placement insert as a single undoable edit. */
+  commitPlacement = () => {
+  const placement = appState.pendingPlacement?.placement;
+  if (!placement) return false;
+  placement.prep.capturePose();
+  if (placement.moved) this.reuseActorPlacePoint(placement.camera, placement.scene);
+  editHistory.recordOperation(placement.prep.op);
+  appState.setPendingPlacement(null);
+  return true;
+}
+
+  /** Cancel the live placement insert without entering it into undo history. */
+  cancelPlacement = () => {
+  const placement = appState.pendingPlacement?.placement;
+  if (!placement) { appState.setPendingPlacement(null); return; }
+  if (placement.moved) this.reuseActorPlacePoint(placement.camera, placement.scene);
+  placement.prep.op.undo();
+  appState.contentLibrary.removeTemplate(placement.prep.tagTmpl);
+  appState.setPendingPlacement(null);
+}
+
+  /** Direct picker insertion at an already-chosen point (tests/tools). */
+  placeActor = (item, p) => {
+  const spec = this._placementSpec(item);
+  this.insertActor(spec.tagTmpl, spec.name, spec.anid, p, spec.after);
+}
+  /** Direct spletter insertion at an already-chosen point (tests/tools). */
   insert3dText = (state, p) => {
-  const template = makeTdtTemplate(appState.contentLibrary, state.text, state.tdts, state.tagTdf);
-  this.insertActor(appState.contentLibrary.addTemplate(template), state.text, 0, p,
-    (chid) => { if (state.tagMtrl) appState.moviePlayer.actors.get(chid)?.setCostumeCore(0, state.tagMtrl, 0, false); });
+  this.placeActor({ tdt: state }, { x: p.x, y: p.y + 10, z: p.z });
 }
+
 }
 
 export const movieEdits = new MovieEdits();

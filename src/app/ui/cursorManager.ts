@@ -22,7 +22,6 @@ export const CURSORS = {
   textboxCreate: { name: 'creatbox', x: 4, y: 4 }, // kcrsTboxCreate — a textbox attached to the mouse
   action:      { name: 'actions2', x: 0, y: 5 }, // kcrsActionBrowser — the action tool wand
   wait:        { name: 'wait', x: 7, y: 7 },     // busy during long operations
-  crosshair:   { css: 'crosshair' },             // pending actor/prop placement
   notAllowed:  { css: 'not-allowed' },           // kcrsCross — disabled commands (no scene yet)
   none:        { css: 'none' },                  // hidden
 } as const;
@@ -116,6 +115,8 @@ export class CursorManager {
   _rasters = new Map<string, any>();
   /** The display scale the rasters were built at — canvas CSS px per logical px. */
   _rasterScale = 0;
+  /** Virtual capture rect used by UiRoot's pointer-lock warp emulation. */
+  lockBounds: { x: number; y: number; w: number; h: number } | null = null;
 
   /** Bind the rendered canvas — call once at boot. */
   attach(canvas: HTMLCanvasElement) { this.canvas = canvas; }
@@ -179,6 +180,24 @@ export class CursorManager {
 
   /** Set a forced override (or clear it with null). */
   setOverride(spec: CursorSpec) { this.override = spec; }
+
+  /** Hide the mouse globally — placement/drag sessions own it until shown. */
+  hidePointer() { this.setOverride(CURSORS.none); this.apply(null); }
+  /** Show the mouse again and drop any pointer lock the session acquired. */
+  showPointer() { this.releasePointer(); this.setOverride(null); this.reset(); }
+
+  /** Pointer lock is the browser equivalent of the original's hidden/warped
+   *  mouse: movement keeps flowing without hitting the screen edge. `bounds`
+   *  is the virtual capture rect whose center is the warp point. */
+  lockPointer(bounds = null) {
+    this.lockBounds = bounds || { x: 0, y: 0, w: 640, h: 480 };
+    const p: any = this.canvas?.requestPointerLock?.();
+    p?.catch?.(() => {}); // unsupported/denied — callers fall back to normal pointer deltas
+  }
+  /** Leave pointer lock when this canvas owns it. */
+  releasePointer() { this.lockBounds = null; if (this.pointerLocked()) document.exitPointerLock?.(); }
+  /** Whether this canvas currently owns pointer lock. */
+  pointerLocked() { return typeof document !== 'undefined' && document.pointerLockElement === this.canvas; }
 
   /** Recompute the canvas cursor for the element under the pointer —
    *  walks up the parent chain for the first non-null `el.cursor`. */

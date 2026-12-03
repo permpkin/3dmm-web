@@ -2,7 +2,7 @@ import { SEVT, AET } from '../../format/movie.ts';
 import { textboxEdits } from '../edit/textboxEdits.ts';
 import { appState, useUiState, useEditState } from '../appState.ts';
 import { elementById } from '../resources.ts';
-import { CURSORS, cur } from './cursorManager.ts';
+import { CURSORS, cur, cursorManager } from './cursorManager.ts';
 import { uiSounds } from './uiSounds.ts';
 import { DWR_NIL } from '../../engine/actor.ts';
 import { FPS } from '../../engine/player.ts';
@@ -130,6 +130,63 @@ export class StudioView extends View {
   const XFM_TOOL = { sqsh: 'sqsh', size: 'size' }; // transform-popup dragSession tools
   const SOUND_TOOLS = { sounder: 1, looper: 1, matcher: 1 }; // actor/scene sound attach tools
   const PAINT_CHANGES = { textboxPaintText: 'fore', textboxFont: 'font', textboxSize: 'dyp', textboxStyle: 'grfont' }; // armed paint tool -> the change a text-selection drag applies
+  const moveKeys = new Set();
+  let moveKeyTimer = null;
+  const placementSession = () => appState.pendingPlacement?.placement || null;
+  const actorMoveSession = () => recording || placementSession() || (dragSession && !dragSession.kind ? dragSession : null);
+  /** Original ground rule: movement may remain airborne, but a step that
+   *  would cross below the floor clamps exactly to Y=0. */
+  const groundClampY = (actor, y0, y1) => (actor.xyz.y + y0 >= 0 && actor.xyz.y + y1 < 0 ? -actor.xyz.y : y1);
+  /** Mouse deltas are movementX/Y under pointer lock (the browser's cursor
+   *  warp), otherwise the usual per-event position delta. */
+  const mouseDeltas = (rawEvent, session) => {
+    const dx = cursorManager.pointerLocked() ? (rawEvent.mx || 0) : rawEvent.x - session.lastX;
+    const dy = cursorManager.pointerLocked() ? -(rawEvent.my || 0) : session.lastY - rawEvent.y;
+    session.lastX = rawEvent.x; session.lastY = rawEvent.y;
+    return [dx, dy];
+  };
+  const applyActorMouseDelta = (session, dx, dy, dz, forRecord) => {
+    const d = appState.sceneRenderer.mouseDeltaToWorld(dx, dy, dz, session.actor, { xy: appState.editorTools.xy, record: forRecord });
+    if (!d.x && !d.y && !d.z) return;
+    if (session.kind === 'placement') { // original toolPlace: translate/orient the whole subroute via its Add event
+      const actor = appState.moviePlayer.actors.get(session.prep.chid) || session.actor;
+      if (actor.movePlacement(d.x, d.y, d.z, appState.editorTools.ground)) session.moved = true;
+      playbackLoop.drawFrame();
+      return;
+    }
+    if (forRecord) {
+      session.current.x += d.x; session.current.y += d.y; session.current.z += d.z;
+      if (!session.started) { // recording arms after ~2 units of movement or ~5 ticks held
+        const distance = Math.hypot(session.current.x - session.worldPoint.x, session.current.y - session.worldPoint.y, session.current.z - session.worldPoint.z);
+        if (distance >= 2 || session.ticks >= 5) { session.started = true; session.begin(); }
+      }
+      return;
+    }
+    const target = { x: session.current.x + d.x, y: session.current.y + d.y, z: session.current.z + d.z };
+    if (appState.editorTools.ground) target.y = groundClampY(session.actor, session.current.y, target.y);
+    session.current = target;
+    session.actor.dxyzSubRte = { ...target }; session.actor._updateXyzRte(); session.actor._positionBody();
+    playbackLoop.drawFrame();
+  };
+  const sampleMoveKeyDz = (session) => { // original: arrows are 100 mouse pixels/second while held
+    const now = performance.now(), dt = Math.max(1, now - session.moveKeyTime) / 1000;
+    session.moveKeyTime = now;
+    return (moveKeys.has('ArrowUp') ? dt * 100 : 0) - (moveKeys.has('ArrowDown') ? dt * 100 : 0);
+  };
+  const syncMoveKeyTimer = () => {
+    const active = actorMoveSession();
+    if (active && moveKeys.size && !moveKeyTimer) {
+      moveKeyTimer = setInterval(() => {
+        const session = actorMoveSession();
+        if (!session || !moveKeys.size) { syncMoveKeyTimer(); return; }
+        const dz = sampleMoveKeyDz(session);
+        if (dz) applyActorMouseDelta(session, 0, 0, dz, session === recording);
+      }, 1000 / 60);
+    } else if ((!active || !moveKeys.size) && moveKeyTimer) {
+      clearInterval(moveKeyTimer); moveKeyTimer = null;
+    }
+  };
+  const stopMoveKeys = () => { moveKeys.clear(); syncMoveKeyTimer(); };
   const textboxFontIndex = (textbox, name) => { // sprmFont mpe indexes the doc's AGPA list (1-based); _onnDef -> lw 0
     const doc = textbox.rtxt;
     if (name === doc.font) return 0;
@@ -144,6 +201,11 @@ export class StudioView extends View {
   view.onPointerDown = (rawEvent) => {
     const e = rawEvent.src || rawEvent;
     if (e.button !== 0 || !appState.moviePlayer || appState.playing) return;
+    const placement = placementSession();
+    if (placement) { // original placement: the press only arms commit; movement may already have happened
+      placement.mouseDown = true; placement.lastX = rawEvent.x; placement.lastY = rawEvent.y;
+      return;
+    }
     // Any click not on the sooner/later buttons closes the session,
     // re-arms the compose tool, and the click then proceeds normally
     if (scrubSession) { endSoonerLater(); appState.editorTools.toolButtons?.['2comp']?.onclick(); }
@@ -195,12 +257,6 @@ export class StudioView extends View {
       return;
     }
     const [nx, ny] = viewNdc(rawEvent);
-    if (appState.pendingPlacement) {
-      const p = appState.sceneRenderer.groundPoint(nx, ny, 0);
-      if (p) (appState.pendingPlacement.tdt ? movieEdits.insert3dText : movieEdits.placeActor)(appState.pendingPlacement.tdt ?? appState.pendingPlacement, { x: p.x, y: 0, z: p.z });
-      appState.setPendingPlacement(null); view.cursor = null; playbackLoop.drawFrame();
-      return;
-    }
     const a = appState.sceneRenderer.pickActor(nx, ny);
     appState.setSelectedChildId(a ? movieEdits.childIdOf(a) : -1);
     if (appState.selectedTextboxId >= 0 || appState.focusedTextboxId >= 0) { textboxEdits.setSelectedTextbox(-1); textboxEdits.setFocusedTextbox(-1); } // SelectActr unhilites the tbox in the original
@@ -263,11 +319,9 @@ export class StudioView extends View {
     if (appState.editorTools.tool !== 'compose' && appState.editorTools.tool !== 'record') return;
     uiSounds.play('select'); // grabbing an actor with the select/move tool
     const wp = { x: a.xyz.x + a.dxyzRte.x, y: a.xyz.y + a.dxyzRte.y, z: a.xyz.z + a.dxyzRte.z };
-    const pt = appState.editorTools.xy ? appState.sceneRenderer.viewPlanePoint(nx, ny, wp) : appState.sceneRenderer.groundPoint(nx, ny, wp.y);
-    if (!pt) return;
     if (appState.editorTools.tool === 'record') { // route-recording tool: mousedown begins a record session
       playbackLoop.setPlaying(false); // recording drives the clock itself
-      recording = { actor: a, worldPoint: wp, grabPoint: { x: pt.x, y: pt.y, z: pt.z }, current: { ...wp }, startOffset: { ...a.dxyzRte },
+      recording = { actor: a, worldPoint: wp, current: { ...wp }, lastX: rawEvent.x, lastY: rawEvent.y, moveKeyTime: performance.now(), startOffset: { ...a.dxyzRte },
         started: false, ticks: 0, lastEventTick: 0, rawDelta: { x: 0, y: 0, z: 0 }, frozen: e.shiftKey, // shift records a frozen (unanimated) route
         startFrame: appState.moviePlayer.frame, routeBefore: structuredClone(a.data.route), eventsBefore: structuredClone(a.data.events), lastFrameBefore: appState.moviePlayer.scene.nfrmLast } as any;
       const evt = (aet, data) => a.addDoAev(aet, data); // insert an action event at the record cursor and execute it
@@ -289,6 +343,7 @@ export class StudioView extends View {
         a.rtel = { irpt: newBase - 1, dwrOffset: 0, dnfrm: a.rtel.dnfrm }; // keep dnfrm: parked-frame ordering must stay monotone vs already-stamped events (matches upstream dnfrm -= rtelCur.dnfrm)
       };
       recording.begin = begin; recording.evt = evt;
+      cursorManager.hidePointer(); cursorManager.lockPointer({ x: 48, y: 100, w: 544, h: 306 });
       recording.timer = setInterval(() => { // one recording tick per frame
         recording.ticks++;
         if (!recording.started) { // arming lives in the tick — a dead-still hold fires no pointer-move events
@@ -328,12 +383,20 @@ export class StudioView extends View {
       }, 1000 / FPS);
       return;
     }
-    dragSession = { actor: a, worldPoint: wp, start: { ...a.dxyzSubRte }, grabPoint: { x: pt.x, y: pt.y, z: pt.z }, current: { ...a.dxyzSubRte },
+    dragSession = { actor: a, start: { ...a.dxyzSubRte }, current: { ...a.dxyzSubRte }, lastX: rawEvent.x, lastY: rawEvent.y, moveKeyTime: performance.now(),
       shift: e.shiftKey, cmd: e.metaKey || e.ctrlKey };
+    cursorManager.hidePointer(); cursorManager.lockPointer({ x: 48, y: 100, w: 544, h: 306 });
   };
   view.onPointerMove = (rawEvent) => {
     const e = rawEvent.src || rawEvent;
     appState.setLastViewPoint(viewPixelPos(rawEvent));
+    const placement = placementSession();
+    if (placement) { // placement tracks the mouse even before the commit click
+      if (placement.lastX === null) { placement.lastX = rawEvent.x; placement.lastY = rawEvent.y; return; }
+      const [dx, dy] = mouseDeltas(rawEvent, placement);
+      applyActorMouseDelta(placement, dx, dy, 0, false);
+      return;
+    }
     if (appState.textboxAttachment) { // AttachToMouse: the box's TL follows the cursor (hidden), bounds-clamped
       const [px, py] = appState.lastViewPoint, textbox = appState.textboxAttachment.textbox;
       const w = textbox.r - textbox.l, h = textbox.b - textbox.t;
@@ -370,14 +433,8 @@ export class StudioView extends View {
       return;
     }
     if (recording) {
-      const [nx, ny] = viewNdc(rawEvent);
-      const pt = appState.editorTools.xy ? appState.sceneRenderer.viewPlanePoint(nx, ny, recording.worldPoint) : appState.sceneRenderer.groundPoint(nx, ny, recording.worldPoint.y);
-      if (!pt) return;
-      recording.current = { x: recording.worldPoint.x + pt.x - recording.grabPoint.x, y: recording.worldPoint.y + pt.y - recording.grabPoint.y, z: recording.worldPoint.z + pt.z - recording.grabPoint.z };
-      if (!recording.started) { // recording arms after ~2 units of movement or ~5 ticks held
-        const distance = Math.hypot(recording.current.x - recording.worldPoint.x, recording.current.y - recording.worldPoint.y, recording.current.z - recording.worldPoint.z);
-        if (distance >= 2 || recording.ticks >= 5) { recording.started = true; recording.begin(); }
-      }
+      const [dx, dy] = mouseDeltas(rawEvent, recording);
+      applyActorMouseDelta(recording, dx, dy, 0, true);
       return;
     }
     if (rotation) { // rotate drag: combined x+y pixel delta drives the axis angle
@@ -400,16 +457,17 @@ export class StudioView extends View {
       return;
     }
     if (!dragSession) return;
-    const [nx, ny] = viewNdc(rawEvent);
-    const pt = appState.editorTools.xy ? appState.sceneRenderer.viewPlanePoint(nx, ny, dragSession.worldPoint) : appState.sceneRenderer.groundPoint(nx, ny, dragSession.worldPoint.y);
-    if (!pt) return;
-    const target = { x: dragSession.start.x + pt.x - dragSession.grabPoint.x, y: dragSession.start.y + pt.y - dragSession.grabPoint.y, z: dragSession.start.z + pt.z - dragSession.grabPoint.z };
-    if (appState.editorTools.ground) target.y = dragSession.start.y; // ground-on: the actor stays on the floor
-    dragSession.current = target;
-    dragSession.actor.dxyzSubRte = { ...target }; dragSession.actor._updateXyzRte(); dragSession.actor._positionBody();
-    playbackLoop.drawFrame();
+    const [dx, dy] = mouseDeltas(rawEvent, dragSession);
+    applyActorMouseDelta(dragSession, dx, dy, 0, false);
   };
   const endDrag = (rawEvent) => {
+    const placement = placementSession();
+    if (placement?.mouseDown) { // click+release finalizes the already-live insert as one undoable edit
+      stopMoveKeys(); cursorManager.showPointer();
+      movieEdits.commitPlacement(); playbackLoop.drawFrame();
+      return;
+    }
+    stopMoveKeys();
     const e = rawEvent?.src;
     if (dragSession?.kind === 'textboxResize') { // box move/resize: commit the rc change as one undo op
       const { textbox, originalBounds: rc0 } = dragSession; dragSession = null;
@@ -430,6 +488,7 @@ export class StudioView extends View {
       return;
     }
     if (recording) {
+      cursorManager.showPointer();
       clearInterval(recording.timer);
       const { actor, started, startFrame, routeBefore, eventsBefore, lastFrameBefore } = recording;
       if (started) { recording.evt(AET.Freeze, true); recording.evt(AET.Step, 0); } // park the actor at the recorded route tip
@@ -464,6 +523,7 @@ export class StudioView extends View {
       return;
     }
     if (!dragSession) return;
+    cursorManager.showPointer();
     const { actor, start, current } = dragSession;
     const fShift = e?.shiftKey ?? dragSession.shift, fCmd = e ? (e.metaKey || e.ctrlKey) : dragSession.cmd;
     dragSession = null;
@@ -493,6 +553,19 @@ export class StudioView extends View {
     }
   };
   view.onPointerUp = endDrag;
+  // Browsers reserve Escape in pointer lock and usually do not deliver the
+  // keydown. Treat lock loss as the corresponding placement cancel / drag
+  // release so a hidden mouse can never leave a session stuck active.
+  document.addEventListener('pointerlockchange', () => {
+    const placement = placementSession();
+    if (placement) {
+      if (cursorManager.pointerLocked()) placement.pointerLocked = true;
+      else if (placement.pointerLocked) { stopMoveKeys(); movieEdits.cancelPlacement(); cursorManager.showPointer(); playbackLoop.drawFrame(); }
+      return;
+    }
+    if (!cursorManager.pointerLocked() && (recording || (dragSession && !dragSession.kind))) endDrag(null);
+    else if (cursorManager.pointerLocked() && !recording && !(dragSession && !dragSession.kind)) cursorManager.releasePointer(); // a slow async lock request must not engage after its session ended
+  });
   // Armed tools show their cursor only while hovering an actor; the cut and
   // nuke cursors have fixed (8,10)/(11,3) hotspots baked into their .cur art.
   const TOOL_CURSORS = { cut: cur('cutactor', 8, 10), nuke: cur('nukscen', 11, 3),
@@ -516,6 +589,7 @@ export class StudioView extends View {
     const e = rawEvent.src || rawEvent;
     const [px, py] = appState.setLastViewPoint(viewPixelPos(rawEvent));
     if (!dragSession && !recording && !rotation && !transformDrag) {
+      if (placementSession()) { view.cursor = CURSORS.none; viewCursor(rawEvent); return; }
       if (appState.textboxAttachment) { view.cursor = CURSORS.textboxCreate; viewCursor(rawEvent); return; }
       const cur = TOOL_CURSORS[appState.editorTools.tool];
       if (textboxEdits.TEXTBOX_TOOLS[appState.editorTools.tool] || ((appState.editorTools.tool === 'nuke' || appState.editorTools.tool === 'cut') && textboxEdits.pickTextbox(px, py))) { // textbox tools pick their cursor by hover position
@@ -603,6 +677,17 @@ export class StudioView extends View {
       textboxEdits.ensureCaretVisible(textbox); playbackLoop.drawFrame();
     }
   });
+  // Up/down arrows are the original's mouse-Z input while an actor move or
+  // route recording is active; a 60 Hz pump keeps them moving without mouse motion.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    const session = actorMoveSession();
+    if (!session) return;
+    if (!moveKeys.size) session.moveKeyTime = performance.now();
+    moveKeys.add(e.key); e.preventDefault(); syncMoveKeyTimer();
+  });
+  document.addEventListener('keyup', (e) => { moveKeys.delete(e.key); syncMoveKeyTimer(); });
+  addEventListener('blur', stopMoveKeys);
   /** Escape key: drops a mouse-attached textbox, collapses a text selection,
    *  cancels a pending placement, or disarms the current tool. */
   document.addEventListener('keydown', (e) => {
@@ -614,7 +699,7 @@ export class StudioView extends View {
       return;
     }
     if (appState.textboxSelection && appState.focusedTextboxId >= 0) { appState.setTextboxSelection({ anchor: appState.textboxSelection.other, other: appState.textboxSelection.other }); playbackLoop.drawFrame(); } // collapse to a caret before disarming
-    if (appState.pendingPlacement) { appState.setPendingPlacement(null); view.cursor = null; return; }
+    if (appState.pendingPlacement) { stopMoveKeys(); movieEdits.cancelPlacement(); cursorManager.showPointer(); view.cursor = null; return; }
     if (TOOL_CURSORS[appState.editorTools.tool] !== undefined || textboxEdits.TEXTBOX_TOOLS[appState.editorTools.tool]) { // disarm an armed tool — selecting another tool is the other way out
       textboxEdits.endTextboxSnapshot();
       appState.editorTools.tool = 'none'; view.cursor = null; endSoonerLater(); hoveredEarActor = undefined;
