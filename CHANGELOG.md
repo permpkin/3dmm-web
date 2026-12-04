@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 — 2026-12-04
+
+Export polish fixes:
+
+- Exporting or uploading a movie with no frames is no longer possible —
+  both buttons sit disabled in the share window instead of exporting a
+  broken empty video or failing after the render
+- Exported videos no longer show editor chrome — the selection bounding
+  box and textbox editing outlines are hidden from the render, matching
+  what playback looks like
+
 ## 0.6.0 — 2026-12-04
 
 Export your movie as a video file:
