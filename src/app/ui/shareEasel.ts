@@ -174,8 +174,10 @@ export class ShareEasel extends EaselView {
     catch { this._bundle = null; }
     const mb = this._bundle ? (this._bundle.bytes.length / (1024 * 1024)).toFixed(1) : '?';
 
-    // current play position — the start-at option's default target
+    // a movie is frameless when every scene's span is empty — playback and
+    // export both produce nothing, so the upload/export buttons disable
     const mp = appState.moviePlayer;
+    this._noFrames = !mp?.scene || !(mp.movie?.scenes || []).some((sc) => sc.nfrmLast > sc.nfrmFirst);
     this._scene = mp?.sceneIndex ?? 0;
     this._frame = mp?.scene ? (mp.frame - mp.scene.nfrmFirst + 1) : 1;
 
@@ -183,7 +185,7 @@ export class ShareEasel extends EaselView {
     this._field.font = `10px ${FONT}`;
     this._status = new TextElement('', 0, 0, gw, 13, { size: 9, color: '#e8a0a0', align: 'center', bold: false });
     this._uploadBtn = new TextButton(localizer.translate('share.upload'), 0, 0, 190, 22, () => this._doShare());
-    this._uploadBtn.enabled = !!this._bundle;
+    this._uploadBtn.enabled = !!this._bundle && !this._noFrames;
     this._bar = new ProgressBar(0, 0, gw, 12);
     // copy buttons sit side by side — the embed variant bakes ?mode=embed
     const btnRow = new Element(0, 0, gw, 22); btnRow.pickable = false;
@@ -220,7 +222,7 @@ export class ShareEasel extends EaselView {
     ];
     exportSupport().then((sup) => {
       this._support = sup;
-      this._exportBtn.enabled = !!sup.video && !this._exporting;
+      this._exportBtn.enabled = !!sup.video && !this._exporting && !this._noFrames;
       this._exportInfo.lines = wrapLines(localizer.translate(sup.video ? (sup.audio ? 'share.exportInfo' : 'share.exportInfoNoAudio') : 'share.exportUnsupported'), gw, 9);
       this._exportInfo.h = this._exportInfo.lines.length * 13;
       this._exportInfo.dirty(); this._relayout();
@@ -303,7 +305,7 @@ export class ShareEasel extends EaselView {
    *  (File System Access API where present, plain download otherwise), then
    *  runs the offline render behind a progress modal with a cancel button. */
   _doExport = async () => {
-    if (this._exporting || !this._support?.video) return;
+    if (this._exporting || !this._support?.video || this._noFrames) return;
     const mp = appState.moviePlayer;
     if (!mp?.scene) { this._setStatus(localizer.translate('share.exportEmpty')); return; }
     // save location first — no rendering work before the user commits to it.
@@ -347,7 +349,7 @@ export class ShareEasel extends EaselView {
       if (writable) { try { await writable.close(); } catch { /* already closing */ } } // leaves a partial/empty file — the user cancelled or the render failed
       if (e?.name !== 'AbortError') { toastHost.show(localizer.translate('share.exportFailed', { err: e.message || e })); telemetry.errorOnce(e, { op: 'video_export' }); }
     } finally {
-      this._exporting = false; this._exportBtn.enabled = !!this._support?.video;
+      this._exporting = false; this._exportBtn.enabled = !!this._support?.video && !this._noFrames;
     }
   };
 
@@ -355,7 +357,7 @@ export class ShareEasel extends EaselView {
    *  The returned key fills the field, swaps states, and pins itself to the
    *  current doc revision so edits invalidate it. */
   _doShare = () => {
-    if (this._uploading || !this._bundle) return;
+    if (this._uploading || !this._bundle || this._noFrames) return;
     const { bytes, name, zipped } = this._bundle;
     if (bytes.length > MAX_MB * 1024 * 1024) { this._setStatus(localizer.translate('share.tooLarge')); return; }
     this._uploading = true; this._bar.value = 0; this._relayout();
