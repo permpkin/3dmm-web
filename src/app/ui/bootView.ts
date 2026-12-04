@@ -4,6 +4,7 @@ import { View, UI_WIDTH, UI_HEIGHT, uiRoot } from './root.ts';
 import { Element } from './element.ts';
 import { textureCache } from './textureCache.ts';
 import { localizer } from '../localization.ts';
+import { version } from '../../../package.json';
 import { CURSORS } from './cursorManager.ts';
 
 /** Action button shown with a fatal boot notice — either reloads the page
@@ -113,6 +114,16 @@ class BootView extends View {
       }
     })._root = this;
     this.actionButton = this.add(new BootActionButton());
+    this.add(new class extends Element { // version plate, bottom-right — inert here (no changelog easel until the app is up)
+      constructor() { super(584, 466, 51, 14); this.pickable = false; }
+      /** Paint the black-backed version strip, same geometry as the studio one. */
+      draw(ctx) {
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, this.w, this.h);
+        ctx.fillStyle = '#bbb'; ctx.font = "bold 9px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(localizer.translate('ui.version', { version }), this.w / 2, this.h / 2, this.w - 2);
+      }
+    }());
   }
 
   segments: { w: number; f: number }[] = [];

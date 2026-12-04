@@ -53,9 +53,9 @@ export const STUDIO_TEXT_LAYOUT = ([ // [id, x, y, w, h] — text fields drawn o
 
 /** Text field drawn on the studio chrome (frame/scene counters, movie name). */
 class StudioText extends Element {
-  constructor(id, x, y, w, h, { size = 13, color = '#333', align = 'center' } = {}) {
+  constructor(id, x, y, w, h, { size = 13, color = '#333', align = 'center', bg = null } = {}) {
     super(x, y, w, h);
-    this.id = id; this.text = ''; this.size = size; this.color = color; this.align = align;
+    this.id = id; this.text = ''; this.size = size; this.color = color; this.align = align; this.bg = bg;
     this.pickable = false;
   }
   /** Set the text (DOM-style alias for .text) — repaints on change. */
@@ -64,6 +64,7 @@ class StudioText extends Element {
   get textContent() { return this.text; }
   /** Paint the field text. */
   draw(ctx) {
+    if (this.bg) { ctx.fillStyle = this.bg; ctx.fillRect(0, 0, this.w, this.h); }
     if (!this.text) return;
     ctx.fillStyle = this.color;
     ctx.font = `bold ${this.size}px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif`;
@@ -713,7 +714,7 @@ export class StudioView extends View {
   { // the exit strip slot — a web page can't quit, so it shows the app
     // version instead; a "report a problem" link sits just left of it when
     // Sentry is configured (no DSN -> nothing to report to -> no link)
-    const ver = new StudioText('stver', 584, 466, 51, 14, { size: 9, color: '#555' });
+    const ver = new StudioText('stver', 584, 466, 51, 14, { size: 9, color: '#bbb', bg: '#000' });
     ver.textContent = localizer.translate('ui.version', { version });
     ver.pickable = true; ver.cursor = CURSORS.pointer; // opens the changelog easel
     ver.onClick = () => ChangelogEasel.show();
