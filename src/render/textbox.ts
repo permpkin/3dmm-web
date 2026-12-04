@@ -135,7 +135,11 @@ function resolvePaps(doc) {
 
 /** Canvas font string for a resolved style — italic/bold flags + size + family
  *  (Comic Neue webfont as the family fallback before generic sans). */
-const fontKey = (s) => `${s.grfont & 2 ? 'italic ' : ''}${s.grfont & 1 ? 'bold ' : ''}${s.dyp}px ${JSON.stringify(s.font)}, 'Comic Neue', sans-serif`;
+const fontKey = (s) => {
+  const comic = /comic\s*sans/i.test(s.font || '');
+  const fams = comic ? `'Comic Neue', ${JSON.stringify(s.font)}, sans-serif` : `${JSON.stringify(s.font)}, 'Comic Neue', sans-serif`;
+  return `${s.grfont & 2 ? 'italic ' : ''}${s.grfont & 1 ? 'bold ' : ''}${s.dyp}px ${fams}`;
+};
 
 /** Lay a document out into lines of styled runs within its wrap width.
  *  Cached on the doc — invalidated when wrap width or palette changes. */
@@ -155,10 +159,13 @@ export function layoutTextDocument(doc, ctx, palette) {
     const words = [];
     let i = 0;
     while (i < para.length) {
+      const ch = para[i];
+      if (ch === '\n') { i++; continue; } // line feeds are ignored entirely (fchIgnore — never drawn, zero width)
+      if (ch === '\t') { words.push({ text: '\t', style: chps[cp + i] || defaultChp(doc), cp0: cp + i, tab: true }); i++; continue; }
       const s = chps[cp + i] || defaultChp(doc);
       let j = i;
-      const isSpace = para[i] === ' ';
-      while (j < para.length && (para[j] === ' ') === isSpace && sameStyle(chps[cp + j], s)) j++;
+      const isSpace = ch === ' ';
+      while (j < para.length && para[j] !== '\t' && para[j] !== '\n' && (para[j] === ' ') === isSpace && sameStyle(chps[cp + j], s)) j++;
       words.push({ text: para.slice(i, j), style: s, cp0: cp + i });
       i = j;
     }
@@ -183,24 +190,37 @@ export function layoutTextDocument(doc, ctx, palette) {
         lines.push({ runs: [], jc: pap.jc, indent: 0, h: Math.max(1, h) });
         return;
       }
-      // nd: first-line vs rest-line indenting (dxpTab)
-      const indent = pap.nd === 1 ? (firstLine ? pap.dxpTab : 0)
-        : pap.nd === 2 ? (firstLine ? 0 : pap.dxpTab)
-        : pap.nd === 3 ? pap.dxpTab : 0;
+      const indent = lineIndent();
       let h = Math.round(lineH(line) * pap.numLine / KDEN) + pap.dypExtraLine;
       if (endOfPara) h = Math.round(h * pap.numAfter / KDEN) + pap.dypExtraAfter;
       lines.push({ runs: line, jc: pap.jc, indent, h: Math.max(1, h) });
       line = []; lw = 0; firstLine = false;
     };
+    // nd: first-line vs rest-line indenting (dxpTab) — needed mid-loop for tab-stop math
+    const lineIndent = () => pap.nd === 1 ? (firstLine ? pap.dxpTab : 0)
+      : pap.nd === 2 ? (firstLine ? 0 : pap.dxpTab)
+      : pap.nd === 3 ? pap.dxpTab : 0;
+    // tab advance: xp jumps to the next multiple of dxpTab in doc space (LwRoundAway(xp+1, dxpTab))
+    const tabW = () => {
+      const cur = lineIndent() + lw;
+      return Math.ceil((cur + 1) / pap.dxpTab - 1e-9) * pap.dxpTab - cur;
+    };
     for (let wi = 0; wi < words.length; wi++) {
       const w = words[wi];
+      if (w.tab) {
+        const base = pushWord({ ...w, text: '' }); // font height without measuring the tab glyph itself
+        let run = { ...base, tab: true, text: w.text, w: tabW() };
+        if (lw > 0 && lw + run.w > wrapW) { flush(false); run = { ...run, w: tabW() }; } // tab carries over the edge — break before it
+        line.push(run);
+        lw += run.w;
+        continue;
+      }
       const run = pushWord(w);
       const space = w.text === ' ' || /^\s+$/.test(w.text);
       if (!space && lw > 0 && lw + run.w > wrapW) flush(false);
-      if (space && line.length === 0) continue; // skip leading spaces on wrapped lines
+      if (space && line.length === 0 && !firstLine) continue; // skip leading spaces on wrapped lines — paragraph-leading spaces are authored layout
       line.push(run);
       lw += run.w;
-      if (!space && lw + run.w > wrapW && wi === words.length - 1) flush(false);
     }
     flush(true);
     cp += para.length + 1;
@@ -219,11 +239,11 @@ function sameStyle(a, b) {
 
 /** Position a textbox's lines/runs in box pixel space — applies wrap width,
  *  justification, indent, and the scroll offset. Shared by draw and hit-test. */
-function positionLines(textbox, ctx, palette) {
+export function positionLines(textbox, ctx, palette) {
   const doc = textbox.rtxt, w = textbox.r - textbox.l, h = textbox.b - textbox.t;
-  doc.wrapW = w - 2 * (K_BORDER + K_INDENT);
+  doc.wrapW = w - 2 * K_BORDER; // the original wraps at the border-inset width — the 9px text indent is a draw offset, not part of the wrap
   const lines = layoutTextDocument(doc, ctx, palette);
-  const tx = textbox.l + K_BORDER + K_INDENT, tw = w - 2 * (K_BORDER + K_INDENT);
+  const tx = textbox.l + K_BORDER + K_INDENT, tw = w - 2 * K_BORDER;
   let y = textbox.t + K_BORDER - (textbox._scv || 0) - (textbox._dypEdit || 0); // _scv: playback scroll; _dypEdit: edit-time caret scroll (_dypDisp)
   const out = [];
   for (const ln of lines) {
@@ -366,7 +386,7 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
         if (s.back && s.back !== 'invert') { ctx.fillStyle = s.back; ctx.fillRect(r.x, cy - r.h / 2, r.w, r.h); }
         if (s.fore !== 'invert') {
           ctx.fillStyle = s.fore;
-          ctx.fillText(r.text, r.x, cy);
+          if (!r.tab) ctx.fillText(r.text, r.x, cy);
           if (s.grfont & 4) ctx.fillRect(r.x, cy + s.dyp / 2 - 1, r.w, Math.max(1, s.dyp / 14));
         }
       }
@@ -403,7 +423,7 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
           if (s.fore !== 'invert') {
             ctx.font = fontKey(s);
             ctx.fillStyle = invertColor(s.fore);
-            ctx.fillText(r.text, r.x, cy);
+            if (!r.tab) ctx.fillText(r.text, r.x, cy);
             if (s.grfont & 4) ctx.fillRect(r.x, cy + s.dyp / 2 - 1, r.w, Math.max(1, s.dyp / 14));
           }
         }
