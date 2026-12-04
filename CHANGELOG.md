@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.3 — 2026-12-04
+
+Transition behavior fixes and a sturdier version strip:
+
+- Static text no longer vanishes during scene transitions — text
+  boxes dissolve along with the scene pixel by pixel, matching the
+  original's bitmap-to-bitmap dissolve
+- The pixel dissolve looks properly noisy now — consecutive pixels
+  flip in random-looking order instead of a visible repeating
+  pattern
+- Pausing mid-transition and scrubbing the timeline no longer gets
+  stuck — the transition cancels cleanly and text, actors, and sound
+  come back instead of staying hidden until you pressed play
+- The version strip in the corner always sits on a solid black plate,
+  so the loading screen can no longer leak through and break up its
+  text — and the version now shows on the loading screen itself too
+
 ## 0.6.2 — 2026-12-04
 
 Original-fidelity fixes for text and transitions:
