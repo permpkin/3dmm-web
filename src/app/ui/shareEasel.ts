@@ -15,6 +15,7 @@ import { toastHost } from '../resources.ts';
 import { TextElement, TextField, TextLink } from './widgets.ts';
 import { telemetry } from '../telemetry.ts';
 import { turnstileToken, TURNSTILE_SITE_KEY } from '../turnstile.ts';
+import { exportMovie, exportSupport } from '../videoExport.ts';
 import { CURSORS } from './cursorManager.ts';
 import { PanelPlate, TextButton, PAD, PW } from './optionsEasel.ts';
 
@@ -52,6 +53,7 @@ const DEV = !!(import.meta as any).env?.DEV;
 const SHARE_BASE = DEV ? ((import.meta as any).env?.VITE_SHARE_BASE || (typeof location !== 'undefined' ? location.origin : '')) : 'https://watch.3dmm.app'; // dev links stay on the dev origin — local keys only exist in local R2
 const API_BASE = DEV ? ((import.meta as any).env?.VITE_SHARE_API ?? '') : 'https://api.3dmm.app'; // dev falls back to the vite proxy; prod talks to the api subdomain
 const MAX_MB = 5; // the worker's upload cap — refuse before POSTing
+const SW = 460; // share easel panel width — two columns + divider
 
 /** Scratch ctx for measuring wrap heights before an element exists. */
 const scratch = document.createElement('canvas').getContext('2d');
@@ -71,19 +73,20 @@ const wrapLines = (text, w, size = 10) => {
 
 /** Wrapped paragraph — lines are precomputed so layout knows the height. */
 class WrapText extends Element {
-  constructor(text, x, y, w, { size = 10, color = '#8f8f96', lh = 13 } = {}) {
+  constructor(text, x, y, w, { size = 10, color = '#8f8f96', lh = 13, align = 'left' } = {}) {
     super(x, y, w, 0);
     this.lines = wrapLines(text, w, size);
     this.h = this.lines.length * lh;
-    this.size = size; this.color = color; this.lh = lh;
+    this.size = size; this.color = color; this.lh = lh; this.align = align;
     this.pickable = false;
   }
   /** Paint the wrapped lines. */
   draw(ctx) {
     ctx.fillStyle = this.color;
     ctx.font = `${this.size}px ${FONT}`;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    this.lines.forEach((l, i) => ctx.fillText(l, 0, i * this.lh));
+    ctx.textAlign = this.align; ctx.textBaseline = 'top';
+    const tx = this.align === 'center' ? this.w / 2 : 0;
+    this.lines.forEach((l, i) => ctx.fillText(l, tx, i * this.lh, this.w));
   }
 }
 
@@ -121,6 +124,33 @@ class ProgressBar extends Element {
   }
 }
 
+/** Thin vertical divider between the easel's two columns. */
+class Divider extends Element {
+  constructor(x, y, h) { super(x, y, 1, h); this.pickable = false; }
+  /** Paint the line. */
+  draw(ctx) { ctx.fillStyle = '#5c5c62'; ctx.fillRect(0, 0, 1, this.h); }
+}
+
+/** Export-progress modal — progress bar + cancel while the offline render
+ *  runs, status line on completion/failure. */
+export class ExportEasel extends EaselView {
+  constructor() {
+    super();
+    const ph = 108, px = Math.round((640 - 300) / 2), py = Math.round((480 - ph) / 2);
+    this.add(new PanelPlate(px, py, 300, ph, localizer.translate('share.exporting')));
+    this._bar = new ProgressBar(px + 20, py + 44, 300 - 40, 12);
+    this._status = new TextElement('', px + 20, py + 60, 300 - 40, 13, { size: 9, color: '#b8b8c0', align: 'center', bold: false });
+    this._cancel = new TextButton(localizer.translate('share.cancelExport'), 0, py + 78, 90, 20, () => { this._abort?.abort(); modalSlot.close(); }, { size: 10 });
+    this._cancel.x = px + (300 - 90) / 2;
+    this.add(this._bar); this.add(this._status); this.add(this._cancel);
+    this._abort = null;
+  }
+  /** Wire the abort controller for the running export. */
+  setAbort(ac) { this._abort = ac; }
+  /** Update the bar. */
+  progress(f) { this._bar.value = f; this._bar.dirty(); }
+}
+
 /** The share easel — upload button/progress, or the generated link with
  *  option rows and copy buttons once a key exists for this doc revision. */
 export class ShareEasel extends EaselView {
@@ -134,7 +164,7 @@ export class ShareEasel extends EaselView {
     super();
     // the key survives only while the doc revision it was uploaded at stands
     this._key = movieDocument.shareRev === movieDocument.revision ? movieDocument.shareKey : null;
-    const gw = PW - 14;
+    const gw = 206; // column width — the easel is two columns (share | export) split by a divider
     this._uploading = false;
     this._startPos = false; this._incOpts = true; this._more = false; // graphics flags ride the link by default
 
@@ -166,23 +196,44 @@ export class ShareEasel extends EaselView {
 
     const row = (el, pad, when = null) => ({ el, pad, when });
     this._rows = [
-      row(this._uploadBtn, 4, () => !this._linked && !this._uploading),
+      row(this._uploadBtn, 8, () => !this._linked && !this._uploading),
       row(this._bar, 4, () => this._uploading),
-      row(new TextElement(localizer.translate('share.size', { mb }), 0, 0, gw, 13, { size: 9, align: 'center', bold: false, color: '#8f8f96' }), 4, () => !this._linked),
+      row(new TextElement(localizer.translate('share.size', { mb }), 0, 0, gw, 13, { size: 9, align: 'center', bold: false, color: '#8f8f96' }), 4, () => !this._linked && mb !== '0.0'),
       row(this._field, 6, () => this._linked),
       row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0, () => this._linked),
       row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene + 1, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._linked && this._more),
       row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, true, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._linked && this._more),
       row(btnRow, 4, () => this._linked),
-      row(this._status, 0, () => !!this._status.text),
-      row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a' }), 0),
+      row(this._status, 4, () => !!this._status.text),
+      row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a', align: 'center' }), 4),
     ];
 
-    this._plate = new PanelPlate(0, 0, PW, 40, localizer.translate('share.title'));
+    // right column — video export: header, button, explainer. The button
+    // enables once WebCodecs support is probed (async); no encoder = hidden
+    this._exporting = false;
+    this._exportBtn = new TextButton(localizer.translate('share.exportVideo'), 0, 0, 190, 22, () => this._doExport());
+    this._exportBtn.enabled = false;
+    this._exportInfo = new WrapText(localizer.translate('share.exportInfo'), 0, 0, gw, { size: 9, color: '#8f8f96', align: 'center' });
+    this._rowsR = [
+      row(this._exportBtn, 4),
+      row(this._exportInfo, 0),
+    ];
+    exportSupport().then((sup) => {
+      this._support = sup;
+      this._exportBtn.enabled = !!sup.video && !this._exporting;
+      this._exportInfo.lines = wrapLines(localizer.translate(sup.video ? (sup.audio ? 'share.exportInfo' : 'share.exportInfoNoAudio') : 'share.exportUnsupported'), gw, 9);
+      this._exportInfo.h = this._exportInfo.lines.length * 13;
+      this._exportInfo.dirty(); this._relayout();
+    });
+
+    this._plate = new PanelPlate(0, 0, SW, 40, localizer.translate('share.title'));
     this._closeBtn = new TextButton('×', 0, 0, 20, 20, modalSlot.close, { size: 12 });
     this._group = new Element(0, 0, gw, 0); this._group.pickable = false;
     for (const r of this._rows) this._group.add(r.el);
-    this.add(this._plate); this.add(this._closeBtn); this.add(this._group);
+    this._groupR = new Element(0, 0, gw, 0); this._groupR.pickable = false;
+    for (const r of this._rowsR) this._groupR.add(r.el);
+    this._divider = new Divider(0, 0, 40);
+    this.add(this._plate); this.add(this._closeBtn); this.add(this._group); this.add(this._groupR); this.add(this._divider);
     this._relayout();
     this._rebuild(); // fills the field when a key is prefilled
   }
@@ -195,12 +246,20 @@ export class ShareEasel extends EaselView {
       r.el.visible = !r.when || r.when();
       if (r.el.visible) { r.el.y = y; y += r.el.h + r.pad; }
     }
+    let yR = 0;
+    for (const r of this._rowsR) {
+      r.el.visible = !r.when || r.when();
+      if (r.el.visible) { r.el.y = yR; yR += r.el.h + r.pad; }
+    }
     this._uploadBtn.x = (this._group.w - this._uploadBtn.w) / 2; // centered
-    const ph = 40 + y + 14;
-    const px = Math.round((640 - PW) / 2), py = Math.round((480 - ph) / 2);
+    this._exportBtn.x = (this._groupR.w - this._exportBtn.w) / 2;
+    const ph = 40 + Math.max(y, yR) + 14;
+    const px = Math.round((640 - SW) / 2), py = Math.round((480 - ph) / 2);
     this._plate.x = px; this._plate.y = py; this._plate.h = ph; this._plate.dirty();
-    this._closeBtn.x = px + PW - 29; this._closeBtn.y = py + 9; this._closeBtn.dirty();
-    this._group.x = px + 8; this._group.y = py + 44; this._group.h = y; this._group.dirty();
+    this._closeBtn.x = px + SW - 29; this._closeBtn.y = py + 9; this._closeBtn.dirty();
+    this._group.x = px + 12; this._group.y = py + 44; this._group.h = y; this._group.dirty();
+    this._groupR.x = px + SW / 2 + 8; this._groupR.y = py + 44; this._groupR.h = yR; this._groupR.dirty();
+    this._divider.x = px + SW / 2; this._divider.y = py + 42; this._divider.h = ph - 52; this._divider.dirty();
   };
 
   /** Status line — red errors; empty text hides the row. */
@@ -238,6 +297,58 @@ export class ShareEasel extends EaselView {
     navigator.clipboard.writeText(text).then(
       () => { btn.flash(); toastHost.show(localizer.translate('share.copied')); },
       () => { sel(); toastHost.show(localizer.translate('share.copyManual')); });
+  };
+
+  /** Export the movie as a .webm video — picks the save location up front
+   *  (File System Access API where present, plain download otherwise), then
+   *  runs the offline render behind a progress modal with a cancel button. */
+  _doExport = async () => {
+    if (this._exporting || !this._support?.video) return;
+    const mp = appState.moviePlayer;
+    if (!mp?.scene) { this._setStatus(localizer.translate('share.exportEmpty')); return; }
+    // save location first — no rendering work before the user commits to it.
+    // The writable opens NOW: createWritable needs the user activation the
+    // picker granted, and the render outlasts it (NotAllowedError otherwise)
+    let fileHandle = null, writable = null;
+    const name = `${(mp.movie.name || 'movie').replace(/[^\w\- ]+/g, '').trim() || 'movie'}.webm`;
+    if (typeof window !== 'undefined' && (window as any).showSaveFilePicker) {
+      try {
+        fileHandle = await (window as any).showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: 'WebM video', accept: { 'video/webm': ['.webm'] } }],
+        });
+      } catch { return; } // user cancelled the picker — no export, no error
+      try { writable = await fileHandle.createWritable(); }
+      catch { fileHandle = null; writable = null; } // permission refused — fall through to the download path
+    }
+    this._exporting = true; this._exportBtn.enabled = false;
+    modalSlot.close(); // the progress modal replaces the share easel
+    const easel = new ExportEasel();
+    modalSlot.open(easel);
+    const ac = new AbortController();
+    easel.setAbort(ac);
+    try {
+      const blob = await exportMovie({
+        player: mp, sceneRenderer: appState.sceneRenderer, soundQueue: appState.soundQueue,
+        contentLibrary: appState.contentLibrary, codec: this._support.video, withAudio: !!this._support.audio,
+        hooks: { signal: ac.signal, onProgress: (f) => easel.progress(f) },
+      });
+      if (writable) {
+        await writable.write(blob); await writable.close();
+      } else { // no picker support — classic download, browser picks the location
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name;
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      }
+      modalSlot.close();
+      toastHost.show(localizer.translate('share.exportDone'));
+    } catch (e) {
+      modalSlot.close();
+      if (writable) { try { await writable.close(); } catch { /* already closing */ } } // leaves a partial/empty file — the user cancelled or the render failed
+      if (e?.name !== 'AbortError') { toastHost.show(localizer.translate('share.exportFailed', { err: e.message || e })); telemetry.errorOnce(e, { op: 'video_export' }); }
+    } finally {
+      this._exporting = false; this._exportBtn.enabled = !!this._support?.video;
+    }
   };
 
   /** Upload the precomputed zip — XHR so upload progress can drive the bar.
