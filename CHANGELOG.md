@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.2 — 2026-12-04
+
+Original-fidelity fixes for text and transitions:
+
+- Text boxes lay out like the original now — tabs jump to real tab
+  stops and authored leading spaces are kept, so titles and credits
+  sit where the movie's author put them instead of hugging the left
+- Scene transitions are pixelated dissolves like the original — even
+  the fades dissolve to black or white pixel by pixel and back, over
+  the original's four seconds, instead of a smooth modern crossfade
+- Bold and italic text actually render bold and italic — the fallback
+  font stack preferred a system Comic Sans that lacks those faces;
+  the bundled Comic Neue (which ships proper bold and italic) now
+  leads
+- Font tool popups tidy up: size samples stay inside their rows
+  instead of sprawling over the neighbors, and the style rows show
+  visibly distinct normal, bold, italic, and bold-italic samples
+
+Behind the scenes: the textbox work also fixed a wrap bug that
+double-counted the final word's width and could drop phantom blank
+lines, and corrected the wrap width to the original's border-inset
+measure
+
 ## 0.6.1 — 2026-12-04
 
 Export polish fixes:
