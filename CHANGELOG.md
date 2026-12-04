@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.4 — 2026-12-05
+
+Movie text now renders in the real era-correct Comic Sans MS:
+
+- Text boxes use the actual Comic Sans MS v2 faces that shipped on
+  the 3DMM disc — regular and a true bold — instead of a modern
+  substitute, so letterforms match what the original drew pixel for
+  pixel in weight and shape
+- Glyphs are crisp and thin like the original's GDI rendering
+  instead of thick and fuzzy — the browser's heavy antialiasing is
+  reshaped to the thin, sharp-edged stems Windows produced, while
+  keeping smooth edges
+- Multi-line text spaces correctly now — lines share a proper
+  typographic baseline like the original instead of each being
+  centered in its row, which had squeezed lines together and let
+  descenders collide with the line below
+
+Behind the scenes: each text run is rasterized once into a cached
+bitmap with gamma-corrected alpha and blitted at integer positions,
+so repeated text costs no extra measurement and stays pixel-stable
+while credits scroll. The system Comic Sans remains as an automatic
+fallback if the bundled fonts fail to load.
+
 ## 0.6.3 — 2026-12-04
 
 Transition behavior fixes and a sturdier version strip:
