@@ -133,13 +133,15 @@ function resolvePaps(doc) {
   };
 }
 
-/** Canvas font string for a resolved style — italic/bold flags + size + family
- *  (Comic Neue webfont as the family fallback before generic sans). */
-const fontKey = (s) => {
-  const comic = /comic\s*sans/i.test(s.font || '');
-  const fams = comic ? `'Comic Neue', ${JSON.stringify(s.font)}, sans-serif` : `${JSON.stringify(s.font)}, 'Comic Neue', sans-serif`;
-  return `${s.grfont & 2 ? 'italic ' : ''}${s.grfont & 1 ? 'bold ' : ''}${s.dyp}px ${fams}`;
-};
+/** Canvas font string for a resolved style — italic/bold flags + size + family.
+ *  For Comic Sans MS the bundled Comic Relief leads: it is metric-compatible
+ *  with Comic Sans (layout is unaffected) but a faithful clone of the original
+ *  1995 outlines, and being bundled it rasterizes identically on every platform
+ *  (italic never existed, so synthesized oblique matches the original's GDI
+ *  behavior). Other fonts lead with the document's family. Comic Neue webfont
+ *  is the bundled fallback before generic sans. */
+const fontKey = (s) =>
+  `${s.grfont & 2 ? 'italic ' : ''}${s.grfont & 1 ? 'bold ' : ''}${s.dyp}px ${JSON.stringify(s.font)}, 'Comic Relief', 'Comic Neue', cursive, sans-serif`;
 
 /** Lay a document out into lines of styled runs within its wrap width.
  *  Cached on the doc — invalidated when wrap width or palette changes. */
@@ -177,23 +179,26 @@ export function layoutTextDocument(doc, ctx, palette) {
       ctx.font = fontKey(w.style);
       const ww = ctx.measureText(w.text).width;
       const m = ctx.measureText('Mg');
-      const h = (m.fontBoundingBoxAscent || w.style.dyp * 0.8) + (m.fontBoundingBoxDescent || w.style.dyp * 0.2);
-      return { ...w, w: ww, h };
+      const ascent = m.fontBoundingBoxAscent || w.style.dyp * 0.8;
+      const h = ascent + (m.fontBoundingBoxDescent || w.style.dyp * 0.2);
+      return { ...w, w: ww, h, ascent };
     };
     const flush = (endOfPara) => {
       if (!line.length) { // an empty paragraph still takes a line — a trailing \r moves the caret down
         const s = chps[cp] || defaultChp(doc);
         ctx.font = fontKey(s);
         const m = ctx.measureText('Mg');
-        let h = Math.round(((m.fontBoundingBoxAscent || s.dyp * 0.8) + (m.fontBoundingBoxDescent || s.dyp * 0.2)) * pap.numLine / KDEN) + pap.dypExtraLine;
+        const ascent0 = m.fontBoundingBoxAscent || s.dyp * 0.8;
+        let h = Math.round((ascent0 + (m.fontBoundingBoxDescent || s.dyp * 0.2)) * pap.numLine / KDEN) + pap.dypExtraLine;
         if (endOfPara) h = Math.round(h * pap.numAfter / KDEN) + pap.dypExtraAfter;
-        lines.push({ runs: [], jc: pap.jc, indent: 0, h: Math.max(1, h) });
+        lines.push({ runs: [], jc: pap.jc, indent: 0, h: Math.max(1, h), ascent: ascent0 });
         return;
       }
       const indent = lineIndent();
+      const asc = line.reduce((a, r) => Math.max(a, r.ascent), 0);
       let h = Math.round(lineH(line) * pap.numLine / KDEN) + pap.dypExtraLine;
       if (endOfPara) h = Math.round(h * pap.numAfter / KDEN) + pap.dypExtraAfter;
-      lines.push({ runs: line, jc: pap.jc, indent, h: Math.max(1, h) });
+      lines.push({ runs: line, jc: pap.jc, indent, h: Math.max(1, h), ascent: asc });
       line = []; lw = 0; firstLine = false;
     };
     // nd: first-line vs rest-line indenting (dxpTab) — needed mid-loop for tab-stop math
@@ -251,7 +256,7 @@ export function positionLines(textbox, ctx, palette) {
     const lwTotal = ln.runs.reduce((a, r) => a + r.w, 0);
     if (ln.jc === 1) x = tx + tw - lwTotal;
     else if (ln.jc === 2) x = tx + (tw - lwTotal) / 2;
-    const pl = { y, h: ln.h, runs: [] };
+    const pl = { y, h: ln.h, ascent: ln.ascent, runs: [] };
     for (const r of ln.runs) { pl.runs.push({ ...r, x }); x += r.w; }
     out.push(pl);
     y += ln.h;
@@ -354,6 +359,58 @@ function dotFrameBW(ctx, l, t, r, b) {
   for (const [x, y] of dots) ctx.fillRect(x, y, 1, 1);
 }
 
+// Text-run rasterization cache. Canvas fillText always antialiases with
+// coverage-linear alpha, which reads far heavier than the thin stems GDI
+// produced — perceptually correct antialiasing needs gamma-corrected
+// coverage (a strictly linear-light operation), so each run is rasterized
+// once into an offscreen canvas and its alpha remapped through a gamma
+// curve: stems thin out, edges stay smooth. Bitmaps are blitted at integer
+// coords (no resampling) and cached per (font, color, text).
+const K_RUN_CACHE_MAX = 512;
+const runCache = new Map();
+let _scratch = null;
+const scratchCtx = () => (_scratch ||= document.createElement('canvas').getContext('2d'));
+// alpha' = 255 * (alpha/255)^2.2, with the sub-8 haze floor dropped entirely
+const ALPHA_MAP = new Uint8ClampedArray(256);
+for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i < 8 ? 0 : Math.round(255 * Math.pow(i / 255, 2.2));
+
+/** Rasterize a text run into a cached gamma-corrected bitmap — returns
+ *  {bmp, ax, ay}; blit at (x - ax, y - ay) to land the middle-baseline
+ *  point at (x, y). */
+function runBitmap(text, font, color, dyp) {
+  const key = font + '|' + color + '|' + text;
+  let e = runCache.get(key);
+  if (e) return e;
+  if (runCache.size >= K_RUN_CACHE_MAX) runCache.clear();
+  const mc = scratchCtx();
+  mc.font = font;
+  const mm = mc.measureText(text);
+  const asc = mm.fontBoundingBoxAscent || dyp * 0.8;
+  const desc = mm.fontBoundingBoxDescent || dyp * 0.2;
+  const padX = Math.ceil(dyp * 0.3) + 2, padY = 2;
+  const bw = Math.max(1, Math.ceil(mm.width) + padX * 2);
+  const bh = Math.max(1, Math.ceil(asc + desc) + padY * 2);
+  const bmp = document.createElement('canvas');
+  bmp.width = bw; bmp.height = bh;
+  const bctx = bmp.getContext('2d', { willReadFrequently: true });
+  bctx.font = font; bctx.textBaseline = 'alphabetic'; bctx.textAlign = 'left';
+  bctx.fillStyle = color;
+  bctx.fillText(text, padX, padY + asc);
+  const img = bctx.getImageData(0, 0, bw, bh);
+  const d = img.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = ALPHA_MAP[d[i]];
+  bctx.putImageData(img, 0, 0);
+  e = { bmp, ax: padX, ay: padY + asc };
+  runCache.set(key, e);
+  return e;
+}
+
+/** Draw one text run as a gamma-corrected bitmap blit; y is the alphabetic baseline. */
+function drawRunText(ctx, text, x, y, font, color, dyp) {
+  const cr = runBitmap(text, font, color, dyp);
+  ctx.drawImage(cr.bmp, Math.round(x) - cr.ax, Math.round(y - cr.ay));
+}
+
 /**
  * Draw all visible text boxes for a frame into a 2d context.
  * textbox._scv is the player-managed scroll offset — credits boxes hold the
@@ -382,12 +439,12 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
       for (const r of ln.runs) {
         const s = r.style;
         ctx.font = fontKey(s);
-        const cy = ln.y + ln.h / 2 + (ln.h - r.h) / 2 - s.off;
-        if (s.back && s.back !== 'invert') { ctx.fillStyle = s.back; ctx.fillRect(r.x, cy - r.h / 2, r.w, r.h); }
+        const by = ln.y + ln.ascent - s.off; // alphabetic baseline (tavBaseline)
+        if (s.back && s.back !== 'invert') { ctx.fillStyle = s.back; ctx.fillRect(r.x, by - r.ascent, r.w, r.h); }
         if (s.fore !== 'invert') {
           ctx.fillStyle = s.fore;
-          if (!r.tab) ctx.fillText(r.text, r.x, cy);
-          if (s.grfont & 4) ctx.fillRect(r.x, cy + s.dyp / 2 - 1, r.w, Math.max(1, s.dyp / 14));
+          if (!r.tab) drawRunText(ctx, r.text, r.x, by, ctx.font, s.fore, s.dyp);
+          if (s.grfont & 4) ctx.fillRect(r.x, by + Math.max(1, s.dyp / 10), r.w, Math.max(1, s.dyp / 14));
         }
       }
     }
@@ -418,13 +475,13 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
         ctx.textBaseline = 'middle';
         for (const ln of plines) for (const r of ln.runs) {
           const s = r.style;
-          const cy = ln.y + ln.h / 2 + (ln.h - r.h) / 2 - s.off;
-          if (s.back && s.back !== 'invert') { ctx.fillStyle = invertColor(s.back); ctx.fillRect(r.x, cy - r.h / 2, r.w, r.h); }
+          const by = ln.y + ln.ascent - s.off;
+          if (s.back && s.back !== 'invert') { ctx.fillStyle = invertColor(s.back); ctx.fillRect(r.x, by - r.ascent, r.w, r.h); }
           if (s.fore !== 'invert') {
             ctx.font = fontKey(s);
             ctx.fillStyle = invertColor(s.fore);
-            if (!r.tab) ctx.fillText(r.text, r.x, cy);
-            if (s.grfont & 4) ctx.fillRect(r.x, cy + s.dyp / 2 - 1, r.w, Math.max(1, s.dyp / 14));
+            if (!r.tab) drawRunText(ctx, r.text, r.x, by, ctx.font, invertColor(s.fore), s.dyp);
+            if (s.grfont & 4) ctx.fillRect(r.x, by + Math.max(1, s.dyp / 10), r.w, Math.max(1, s.dyp / 14));
           }
         }
         ctx.restore();

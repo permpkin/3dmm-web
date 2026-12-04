@@ -41,6 +41,10 @@ await Promise.race([
     document.fonts.load('12px "Comic Neue"'),
     document.fonts.load('bold 12px "Comic Neue"'),
     document.fonts.load('italic 12px "Comic Neue"'),
+    document.fonts.load('12px "Comic Sans MS"'),
+    document.fonts.load('bold 12px "Comic Sans MS"'),
+    document.fonts.load('12px "Comic Relief"'),
+    document.fonts.load('bold 12px "Comic Relief"'),
   ]),
   sleep(1500), // a stalled font fetch must never stall boot
 ]);

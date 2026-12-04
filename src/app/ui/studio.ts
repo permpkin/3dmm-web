@@ -714,7 +714,7 @@ export class StudioView extends View {
   { // the exit strip slot — a web page can't quit, so it shows the app
     // version instead; a "report a problem" link sits just left of it when
     // Sentry is configured (no DSN -> nothing to report to -> no link)
-    const ver = new StudioText('stver', 584, 466, 51, 14, { size: 9, color: '#bbb', bg: '#000' });
+    const ver = new StudioText('stver', 586, 465, 51, 14, { size: 9, color: '#bbb', bg: '#000' });
     ver.textContent = localizer.translate('ui.version', { version });
     ver.pickable = true; ver.cursor = CURSORS.pointer; // opens the changelog easel
     ver.onClick = () => ChangelogEasel.show();
@@ -1121,8 +1121,8 @@ const scrollPopupCells = [];
         ctx.beginPath(); ctx.rect(4, 2, this.w - 8, this.h - 4); ctx.clip(); // samples stay inside the row frame — big sizes clip like the original's fixed bitmaps
         ctx.fillStyle = '#222'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         if (item.name !== undefined) { ctx.font = `12px '${item.name}',sans-serif`; ctx.fillText(item.name, x0, this.h / 2, this.w * 0.93); }
-        else if (item.dyp !== undefined) { ctx.font = `${item.dyp}px "Comic Neue", "Comic Sans MS",sans-serif`; ctx.fillText('Abcg', x0, this.h / 2, this.w * 0.93); }
-        else { ctx.font = `${item.grfont & 1 ? 'bold ' : ''}${item.grfont & 2 ? 'italic ' : ''}14px "Comic Neue", "Comic Sans MS",sans-serif`; ctx.fillText('Ab', x0, this.h / 2, this.w * 0.93); }
+        else if (item.dyp !== undefined) { ctx.font = `${item.dyp}px "Comic Sans MS", "Comic Relief", "Comic Neue",sans-serif`; ctx.fillText('Abcg', x0, this.h / 2, this.w * 0.93); }
+        else { ctx.font = `${item.grfont & 1 ? 'bold ' : ''}${item.grfont & 2 ? 'italic ' : ''}14px "Comic Sans MS", "Comic Relief", "Comic Neue",sans-serif`; ctx.fillText('Ab', x0, this.h / 2, this.w * 0.93); }
         ctx.restore();
       }
     }

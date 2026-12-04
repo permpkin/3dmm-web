@@ -14,6 +14,10 @@ export function injectAppStyles() {
 @font-face { font-family: 'Comic Neue'; src: url('fonts/ComicNeue-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; }
 @font-face { font-family: 'Comic Neue'; src: url('fonts/ComicNeue-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; }
 @font-face { font-family: 'Comic Neue'; src: url('fonts/ComicNeue-Italic.woff2') format('woff2'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'Comic Sans MS'; src: url('fonts/ComicSansMS.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Comic Sans MS'; src: url('fonts/ComicSansMS-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Comic Relief'; src: url('fonts/ComicRelief-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Comic Relief'; src: url('fonts/ComicRelief-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; }
 html, body { margin: 0; height: 100%; height: 100dvh; background: #000; color: #ccc; font: 12px monospace;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 body { display: flex; flex-direction: column; }

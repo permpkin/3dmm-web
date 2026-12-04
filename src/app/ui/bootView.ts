@@ -115,7 +115,7 @@ class BootView extends View {
     })._root = this;
     this.actionButton = this.add(new BootActionButton());
     this.add(new class extends Element { // version plate, bottom-right — inert here (no changelog easel until the app is up)
-      constructor() { super(584, 466, 51, 14); this.pickable = false; }
+      constructor() { super(586, 465, 51, 14); this.pickable = false; }
       /** Paint the black-backed version strip, same geometry as the studio one. */
       draw(ctx) {
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, this.w, this.h);
