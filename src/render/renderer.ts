@@ -164,7 +164,11 @@ function smoothNormalsGeometry(geo) {
 const TRANS_FS = `precision highp float; in vec2 vUv; uniform sampler2D uPrev, uCur;
 uniform int uMode; uniform float uT, uPixel;
 out vec4 outColor;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float hash(vec2 p){ // integer white noise — the sin hash shows diagonal correlation at pixel scale
+  uint h = uint(p.x) * 1664525u + uint(p.y) * 1013904223u + 390324913u;
+  h ^= h >> 16; h *= 2246822519u; h ^= h >> 13;
+  return float(h & 0xFFFFFFu) / 16777216.0;
+}
 void main(){
   vec4 prev = texture(uPrev, vUv);
   vec4 cur = texture(uCur, vUv);
@@ -604,9 +608,21 @@ export class Renderer {
     return any ? { x0, y0, x1, y1 } : null;
   }
 
+  /** Bake the textbox overlay into a render target — transitions dissolve
+   *  composed bitmaps in the original, so text pixels dissolve along with
+   *  the scene instead of vanishing for the duration. */
+  _bakeOverlay(moviePlayer, target) {
+    drawTextboxes(this.ovCtx, moviePlayer.textboxes || [], this.palColors, WIDTH, HEIGHT, this.hideEditorChrome ? null : this.textboxChrome, this.gl.domElement);
+    this.ovTex.needsUpdate = true;
+    const gl = this.gl;
+    gl.setRenderTarget(target);
+    gl.render(this.ovScene, this.bgCam);
+    gl.setRenderTarget(null);
+  }
+
   /** Capture the current frame into prevRT — the outgoing image a scene
    *  transition dissolves from. Call before loadScene. */
-  snapshot(moviePlayer) { this._drawScene(moviePlayer, this.prevRT); }
+  snapshot(moviePlayer) { this._drawScene(moviePlayer, this.prevRT); this._bakeOverlay(moviePlayer, this.prevRT); }
 
   /** Render the player's current frame into a w×h 2D canvas — the sorter's
    *  scene-preview path. Draws through a private RT (curRT stays owned by
@@ -642,6 +658,7 @@ export class Renderer {
     const trans = moviePlayer.transition;
     if (trans) {
       this._drawScene(moviePlayer, this.curRT, t);
+      this._bakeOverlay(moviePlayer, this.curRT);
       gl.setRenderTarget(out);
       gl.clear();
       this.transMat.uniforms.uMode.value = trans.trans;

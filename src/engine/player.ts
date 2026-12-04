@@ -79,6 +79,7 @@ export class MoviePlayer {
    *  stops looping sounds, and flags current-frame sounds for replay. */
   gotoFrame(nfrm) {
     if (!this.scene) return;
+    this.transition = null; // any seek ends a transition — playback re-assigns its own after loadScene, so this only cancels stale ones
     this.onSoundStop?.(); // seeking kills loops — they're tied to scene playback
     this._sndDirty = true; // replay current-frame sounds on the next play step
     this._applyFrame(nfrm, false);
