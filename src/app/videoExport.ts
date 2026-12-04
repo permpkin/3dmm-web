@@ -252,6 +252,8 @@ export const exportMovie = async ({ player, sceneRenderer, soundQueue, contentLi
     player.onSound = null; player.onSoundStop = null; player.isSoundPlaying = virtPlaying;
     const realNow = performance.now.bind(performance);
     (performance as any).now = () => framesDone * (1000 / FPS);
+    const oldHideChrome = sceneRenderer.hideEditorChrome;
+    sceneRenderer.hideEditorChrome = true; // the playback loop re-stamps selection/textbox chrome every repaint — suppress it in the renderer itself
     let framesDone = 0, clickHold2 = 0;
     try {
       let alive = true;
@@ -272,6 +274,7 @@ export const exportMovie = async ({ player, sceneRenderer, soundQueue, contentLi
       if (encErr) throw encErr;
     } finally {
       (performance as any).now = realNow;
+      sceneRenderer.hideEditorChrome = oldHideChrome;
       player.onSound = oldSound2; player.onSoundStop = oldStop2; player.isSoundPlaying = oldPlaying2;
       encoder.close();
     }

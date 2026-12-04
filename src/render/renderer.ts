@@ -290,6 +290,7 @@ export class Renderer {
     this._pm4 = new THREE.Matrix4();
     // selection: 3D bounding box in world space around the selected actor
     this.selActor = null;
+    this.hideEditorChrome = false; // export suppresses selection/textbox chrome without fighting the playback loop's per-frame re-stamping
     this._selHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffffff);
     this._selHelper.visible = false;
     this.scene.add(this._selHelper);
@@ -489,7 +490,7 @@ export class Renderer {
       }
       for (let k = n; k < this.meshPool.length; k++) this.meshPool[k].visible = false;
       // selection bounding box: union of the selected actor's part bounds, in world space
-      const sa = this.selActor;
+      const sa = this.hideEditorChrome ? null : this.selActor;
       if (sa && sa.onStage) {
         this._selUnion.makeEmpty();
         const world = sa.partWorldMatrices();
@@ -642,7 +643,7 @@ export class Renderer {
     if (out) { gl.setRenderTarget(null); gl.clear(); gl.render(this.copyScene, this.bgCam); }
     // textbox overlay — suppressed during scene transitions
     const textboxes = trans ? [] : moviePlayer.textboxes || [];
-    drawTextboxes(this.ovCtx, textboxes, this.palColors, WIDTH, HEIGHT, this.textboxChrome, this.gl.domElement);
+    drawTextboxes(this.ovCtx, textboxes, this.palColors, WIDTH, HEIGHT, this.hideEditorChrome ? null : this.textboxChrome, this.gl.domElement);
     if (textboxes.length) { this.ovTex.needsUpdate = true; gl.render(this.ovScene, this.bgCam); }
   }
 }
