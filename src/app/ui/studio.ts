@@ -1116,10 +1116,13 @@ const scrollPopupCells = [];
         } else { const c = appState.sceneRenderer.palColors[item.iscr]; ctx.fillStyle = `rgb(${c.join(',')})`; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
       } else {
         const x0 = this.w * 0.05;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(4, 2, this.w - 8, this.h - 4); ctx.clip(); // samples stay inside the row frame — big sizes clip like the original's fixed bitmaps
         ctx.fillStyle = '#222'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         if (item.name !== undefined) { ctx.font = `12px '${item.name}',sans-serif`; ctx.fillText(item.name, x0, this.h / 2, this.w * 0.93); }
-        else if (item.dyp !== undefined) { ctx.font = `${item.dyp}px "Comic Sans MS", "Comic Neue",sans-serif`; ctx.fillText('Abcg', x0, this.h / 2, this.w * 0.93); }
-        else { ctx.font = `${item.grfont & 1 ? 'bold ' : ''}${item.grfont & 2 ? 'italic ' : ''}14px "Comic Sans MS", "Comic Neue",sans-serif`; ctx.fillText('Ab', x0, this.h / 2, this.w * 0.93); }
+        else if (item.dyp !== undefined) { ctx.font = `${item.dyp}px "Comic Neue", "Comic Sans MS",sans-serif`; ctx.fillText('Abcg', x0, this.h / 2, this.w * 0.93); }
+        else { ctx.font = `${item.grfont & 1 ? 'bold ' : ''}${item.grfont & 2 ? 'italic ' : ''}14px "Comic Neue", "Comic Sans MS",sans-serif`; ctx.fillText('Ab', x0, this.h / 2, this.w * 0.93); }
+        ctx.restore();
       }
     }
     /** Press — the 'h' face is a press state, not hover. */
