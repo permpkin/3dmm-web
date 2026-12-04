@@ -261,12 +261,29 @@ export class UiRoot extends Element {
   showToast(msg) { this.toast.showToast(msg); this.invalidate(); this.start(); }
 }
 
-/** The toast pill — bottom-left, auto-fades after ~3s. */
+/** The toast pill — bottom-left, auto-fades after ~3s. Long messages wrap
+ *  onto multiple lines and the pill grows upward off its bottom edge. */
 class Toast extends Element {
-  constructor() { super(6, 452, 340, 22); this.pickable = false; this.msg = ''; /** @type {any} */ this._tm = 0; /** @type {any} */ this._ui = null; }
+  constructor() { super(6, 452, 340, 22); this.pickable = false; this.msg = ''; /** @type {any} */ this._tm = 0; /** @type {any} */ this._ui = null; this.lines = []; }
   /** Show a message — re-arms the fade timer. */
   showToast(msg) {
     this.msg = msg;
+    // word-wrap at the pill width so long errors stay legible
+    const scratch = this._scratch ||= document.createElement('canvas').getContext('2d');
+    scratch.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+    const lines = [];
+    for (const hard of String(msg).split('\n')) {
+      let line = '';
+      for (const wd of hard.split(' ')) {
+        const cand = line ? `${line} ${wd}` : wd;
+        if (scratch.measureText(cand).width > this.w - 20 && line) { lines.push(line); line = wd; }
+        else line = cand;
+      }
+      if (line) lines.push(line);
+    }
+    this.lines = lines.slice(0, 4); // a cap — pathological messages truncate instead of eating the screen
+    this.h = this.lines.length * 15 + 7;
+    this.y = 474 - this.h; // bottom edge stays pinned
     this.visible = true; this.opacity = 1;
     clearTimeout(this._tm);
     this._tm = (setTimeout(() => {
@@ -274,15 +291,15 @@ class Toast extends Element {
       uiRoot?.anim.tween(this, { opacity: 0 }, { dur: 300, done: () => { this.visible = false; } });
     }), 3000 as any);
   }
-  /** Draw the pill + text. */
+  /** Draw the pill + wrapped text. */
   draw(ctx) {
     if (!this.msg) return;
     ctx.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
-    const w = Math.min(this.w, ctx.measureText(this.msg).width + 16);
+    const w = Math.min(this.w, Math.max(...this.lines.map((l) => ctx.measureText(l).width)) + 16);
     ctx.fillStyle = 'rgba(0,0,0,.75)';
     ctx.beginPath(); ctx.roundRect(0, 0, w, this.h, 4); ctx.fill();
     ctx.fillStyle = '#ddd'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(this.msg, 8, this.h / 2, w - 16);
+    this.lines.forEach((l, i) => ctx.fillText(l, 8, 8 + i * 15 + 3, w - 16));
   }
 }
 

@@ -39,7 +39,35 @@ const apply = (key, v) => {
 /** Panel background — the picker plate: dark fill, outer shadow + inner
  *  highlight, and a title strip. */
 export class PanelPlate extends Element {
-  constructor(x, y, w, h, title) { super(x, y, w, h); this.title = title; this.pickable = false; }
+  constructor(x, y, w, h, title) {
+    super(x, y, w, h);
+    this.title = title; this.pickable = true;
+    this.cursor = { css: 'grab' }; // only the title strip is hit-testable — see hitTest
+  }
+  /** The plate itself is invisible to the pointer except on the title strip
+   *  (top 34px) — everything else falls through to the controls/behind. */
+  hitTest(px, py) {
+    if (!this.visible) return null;
+    const lx = px - this.x, ly = py - this.y;
+    return lx >= 0 && ly >= 0 && lx < this.w && ly < 34 ? this : null;
+  }
+  /** Start a title-strip drag. */
+  onPointerDown(p) { this._dragAt = [p.x, p.y]; return true; }
+  /** Drag the whole window — every sibling moves together since easel
+   *  layouts bake absolute positions into each child. */
+  onPointerMove(p) {
+    if (!this._dragAt) return;
+    const dx = p.x - this._dragAt[0], dy = p.y - this._dragAt[1];
+    this._dragAt = [p.x, p.y];
+    const nx = Math.max(0, Math.min(640 - this.w, this.x + dx)); // the window stays fully on-canvas
+    const ny = Math.max(0, Math.min(480 - this.h, this.y + dy));
+    const mx = nx - this.x, my = ny - this.y;
+    if (!mx && !my) return;
+    for (const c of this.parent?.children || []) { c.x += mx; c.y += my; }
+    this.root?.invalidate(); // everything moved — full repaint
+  }
+  /** End the drag. */
+  onPointerUp() { this._dragAt = null; }
   /** Paint the plate: drop shadow, beveled frame, title. */
   draw(ctx) {
     const { w, h } = this;
