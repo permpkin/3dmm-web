@@ -9,7 +9,7 @@ export const FPS = 6;
 
 // Scene-transition ids and their durations in frames at FPS.
 export const TRANS = { Nil: -1, Cut: 0, FadeToBlack: 1, FadeToWhite: 2, Dissolve: 3, Black: 4 };
-const TRANS_DUR = { [TRANS.FadeToBlack]: 12, [TRANS.FadeToWhite]: 12, [TRANS.Dissolve]: 24, [TRANS.Black]: 2 };
+const TRANS_DUR = { [TRANS.FadeToBlack]: 24, [TRANS.FadeToWhite]: 24, [TRANS.Dissolve]: 24, [TRANS.Black]: 2 };
 /** Pause-event wait kinds carried by scene Pause events. */
 export const WIT = { Nil: 0, UntilClick: 1, UntilSnd: 2, ForTime: 3 };
 

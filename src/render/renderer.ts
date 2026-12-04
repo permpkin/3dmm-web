@@ -168,9 +168,20 @@ float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453
 void main(){
   vec4 prev = texture(uPrev, vUv);
   vec4 cur = texture(uCur, vUv);
-  if (uMode == 1) outColor = mix(prev, vec4(0.0, 0.0, 0.0, 1.0), uT);        // fade to black
-  else if (uMode == 2) outColor = mix(prev, vec4(1.0, 1.0, 1.0, 1.0), uT);  // fade to white
-  else if (uMode == 3) outColor = hash(floor(gl_FragCoord.xy / uPixel)) < uT ? cur : prev; // dissolve — flips logical pixels, not physical samples
+  // the original has no alpha crossfades at all — every transition is a pixel-level
+  // dissolve (GNV::Dissolve flips pixels in a quasi-random order over time).
+  // fades are two dissolves back to back: picture -> solid color, then color -> new scene.
+  float px = hash(floor(gl_FragCoord.xy / uPixel));
+  float px2 = hash(floor(gl_FragCoord.xy / uPixel) + 31.7); // second phase gets its own permutation
+  if (uMode == 1) { // fade to black — two-pixel-dissolve phases
+    vec4 black = vec4(0.0, 0.0, 0.0, 1.0);
+    outColor = uT < 0.5 ? (px < uT * 2.0 ? black : prev) : (px2 < uT * 2.0 - 1.0 ? cur : black);
+  }
+  else if (uMode == 2) { // fade to white — same, to white
+    vec4 white = vec4(1.0, 1.0, 1.0, 1.0);
+    outColor = uT < 0.5 ? (px < uT * 2.0 ? white : prev) : (px2 < uT * 2.0 - 1.0 ? cur : white);
+  }
+  else if (uMode == 3) outColor = px < uT ? cur : prev; // dissolve — flips logical pixels, not physical samples
   else if (uMode == 4) outColor = vec4(0.0, 0.0, 0.0, 1.0);                 // black
   else outColor = cur;
 }`;
