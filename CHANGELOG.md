@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0 — 2026-12-04
+
+Export your movie as a video file:
+
+- The share window is now two columns — sharing on the left, video
+  export on the right. Click export video, pick where to save it, and
+  the movie renders straight to a .webm file with its sound — no
+  waiting through a realtime playback, a minute of movie takes a few
+  seconds. A progress window shows the render with a cancel button
+- Dialog windows (share, settings, changelog) can be dragged around by
+  their title bars — they stay inside the canvas
+- Long toast messages wrap onto multiple lines instead of running off
+  the pill, so errors are actually readable
+- The share window tidies up: project size shows its "mb" and hides
+  when the project rounds to zero, and the expiry note is centred
+
+Behind the scenes: export steps the movie deterministically at its 6fps
+clock — no realtime capture — encoding frames with WebCodecs (VP9/VP8)
+and mixing audio in an OfflineAudioContext that replays the sound
+queue's channel semantics against a virtual timeline, muxed into webm
+in memory. UntilClick pauses hold two seconds in videos since there's
+nobody to click
+
 ## 0.5.0 — 2026-12-04
 
 Share-upload hardening + a changelog viewer:
