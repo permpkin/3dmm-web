@@ -48,6 +48,21 @@ await Promise.race([
   ]),
   sleep(1500), // a stalled font fetch must never stall boot
 ]);
+// A webfont that lands after first paint would stay baked as a fallback —
+// canvas text never reflows and runs/layouts are cached. Bust and repaint
+// whenever a font finishes loading, now or later.
+const refreshTextAfterFont = (() => {
+  let t;
+  return () => { // debounce: loadingdone fires per fetch batch
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const { clearTextCaches } = await import('./render/textbox.ts');
+      clearTextCaches(appState.moviePlayer);
+      playbackLoop.drawFrame();
+    }, 150);
+  };
+})();
+document.fonts.addEventListener('loadingdone', refreshTextAfterFont);
 const warmupProgress = bootView.segment(0.18);
 bootSequence.progressBar.hidden = false;
 const splashT0 = performance.now();

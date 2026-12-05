@@ -416,6 +416,14 @@ function dotFrameBW(ctx, l, t, r, b) {
 // (no resampling) and cached per (font, color, text).
 const K_RUN_CACHE_MAX = 512;
 const runCache = new Map();
+
+/** Invalidate all baked text — glyph bitmaps + doc layouts. Called when a
+ *  webfont lands after first paint: canvas text bakes whatever face resolved
+ *  at draw time, so a late font would stay a fallback for the session. */
+export function clearTextCaches(player) {
+  runCache.clear();
+  for (const tb of player?.textboxes ?? []) if (tb.rtxt) tb.rtxt._layout = null;
+}
 let _scratch = null;
 const scratchCtx = () => (_scratch ||= document.createElement('canvas').getContext('2d'));
 // alpha-erosion: the original rasterized a weight or two lighter than
