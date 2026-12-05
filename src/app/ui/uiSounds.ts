@@ -11,11 +11,11 @@ import { appState } from '../appState.ts';
  *  adding sounds. */
 const NAMES = ['acesory', 'brwzbtn', 'brwzpic', 'cancel', 'cbackr', 'cbacks',
   'costume', 'cover', 'cut', 'dropdn', 'dropsn', 'ezlopen', 'fnew', 'fsave',
-  'fsaveas', 'gofrstf', 'gofrsts', 'golastf', 'golasts', 'gonextf', 'gonexts',
+  'fsaveas', 'gemtip', 'gofrstf', 'gofrsts', 'golastf', 'golasts', 'gonextf', 'gonexts',
   'goprevf', 'goprevs', 'grabsn', 'ilglclk', 'mike', 'move', 'move1', 'moveall',
-  'nukesn', 'ok', 'pagedn', 'pageup', 'pbrowse', 'pfopen', 'play', 'pselect',
+  'nukesn', 'ok', 'mapopen', 'pagedn', 'pageup', 'pbrowse', 'pfopen', 'play', 'pselect',
   'random', 'recframe', 'redo', 'remactr', 'remaftr', 'rembfr', 'remwbox',
-  'rotate', 'rplay', 'rswitch', 'sact', 'sectool', 'select', 'sfreeze', 'sloop',
+  'rotate', 'rplay', 'rswitch', 'sact', 'sectool', 'sfreeze', 'sloop',
   'splay', 'spin', 'splot', 'squash', 'stateoff', 'stateon', 'stretch',
   'systepb', 'systepf', 'tbkopen', 'tbpageb1', 'tbpageb2', 'tbpagef1', 'tbpagef2',
   'undo', 'wbgclr', 'wcolor', 'wfont', 'wscroff', 'wscron', 'wsize', 'wstyle'];

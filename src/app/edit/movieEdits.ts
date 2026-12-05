@@ -120,7 +120,8 @@ export class MovieEdits {
   const s = appState.moviePlayer.scene, nfrm = appState.moviePlayer.frame;
   if (!s) return null;
   const chid = s.actors.size ? Math.max(...s.actors.keys()) + 1 : 0;
-  const arid = s.actors.size ? Math.max(...[...s.actors.values()].map((a) => a.arid)) + 1 : 0;
+  const all = (appState.moviePlayer.movie?.scenes ?? []).flatMap((sc) => [...sc.actors.values()]); // arids are movie-wide in the original — a scene-local max can collide with actors in other scenes
+  const arid = all.length ? Math.max(...all.map((a) => a.arid)) + 1 : 0;
   const cam = appState.moviePlayer.camera, ya = cam ? matrixYaw(cam.matrix) : 0; // original: new actors face the camera
   const addPose = { x: p.x, y: p.y, z: p.z, xa: 0, ya, za: 0 }; // placement updates this before the op is recorded
   const mk = () => ({ cno: chid, arid, nfrmFirst: nfrm, nfrmLast: s.nfrmLast,

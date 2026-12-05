@@ -12,6 +12,7 @@ import { movieEdits } from '../edit/movieEdits.ts';
 import { soundEdits } from '../edit/soundEdits.ts';
 import { telemetry } from '../telemetry.ts';
 import { playbackLoop } from '../playbackLoop.ts';
+import { renderOptions } from '../renderOptions.ts';
 import { version } from '../../../package.json';
 import { thumbnails } from '../thumbnails.ts';
 import { editHistory } from '../editHistory.ts';
@@ -309,7 +310,7 @@ export class StudioView extends View {
       return;
     }
     if (XFM_TOOL[appState.editorTools.tool]) { // squash/stretch and resize start a transform drag on the clicked actor
-      transformDrag = { actor: a, lastX: rawEvent.x, lastY: rawEvent.y, kind: XFM_TOOL[appState.editorTools.tool], lastSound: 0, eventsBefore: structuredClone(a.data.events) };
+      transformDrag = { actor: a, lastX: rawEvent.x, lastY: rawEvent.y, kind: XFM_TOOL[appState.editorTools.tool], lastSndDelta: 0, eventsBefore: structuredClone(a.data.events) };
       return;
     }
     if (appState.editorTools.tool === 'sooner') { // sooner/later: press grabs the actor; the scrub buttons appear on release
@@ -318,7 +319,8 @@ export class StudioView extends View {
       return;
     }
     if (appState.editorTools.tool !== 'compose' && appState.editorTools.tool !== 'record') return;
-    uiSounds.play('select'); // grabbing an actor with the select/move tool
+    if (appState.editorTools.tool === 'compose') // grabbing an actor plays the move sound on mouse-down — moveall (shift) / move1 (cmd) / move
+      uiSounds.play((e.metaKey || e.ctrlKey) ? 'move1' : e.shiftKey ? 'moveall' : 'move'); // cmd wins over shift, matching the original's grfcust order
     const wp = { x: a.xyz.x + a.dxyzRte.x, y: a.xyz.y + a.dxyzRte.y, z: a.xyz.z + a.dxyzRte.z };
     if (appState.editorTools.tool === 'record') { // route-recording tool: mousedown begins a record session
       playbackLoop.setPlaying(false); // recording drives the clock itself
@@ -448,9 +450,13 @@ export class StudioView extends View {
     if (transformDrag) { // squash/stretch or resize drag: scale factor = 1 + (dx+dy)*0.001
       const delta = (rawEvent.x - transformDrag.lastX) + (rawEvent.y - transformDrag.lastY);
       transformDrag.lastX = rawEvent.x; transformDrag.lastY = rawEvent.y;
-      if (delta && performance.now() - transformDrag.lastSound > 150) { // rate-limited grow/shrink/squash/stretch chirps
-        transformDrag.lastSound = performance.now();
-        uiSounds.play(transformDrag.kind === 'sqsh' ? (delta < 0 ? 'squash' : 'stretch') : (delta > 0 ? 'grow' : 'shrink'));
+      if (delta) { // grow/shrink & squash/stretch chirps trigger on direction changes only (original movie.cpp behavior)
+        const last = transformDrag.lastSndDelta || 0;
+        if ((delta < 0 && !(last < 0)) || (delta > 0 && !(last > 0))) {
+          transformDrag.lastSndDelta = delta;
+          uiSounds.stop();
+          uiSounds.play(transformDrag.kind === 'sqsh' ? (delta < 0 ? 'squash' : 'stretch') : (delta > 0 ? 'grow' : 'shrink'));
+        }
       }
       if (transformDrag.kind === 'sqsh') { const brs = 1 + -delta * 0.001; if (brs) transformDrag.actor.fPull(brs, 1 / brs, brs); } // squash: no-op at factor 0
       else transformDrag.actor.fScale(1 + delta * 0.001);
@@ -512,6 +518,7 @@ export class StudioView extends View {
       return;
     }
     if (transformDrag) { // squash/stretch or scale drag — merged Pull/Size events, one undo op
+      uiSounds.stop(); // the original cuts the grow/shrink chirp off at mouse-up
       const { actor, eventsBefore } = transformDrag, eventsAfter = structuredClone(actor.data.events);
       const applyEvents = (events) => { actor.data.events = actor.events = structuredClone(events); actor.nfrmCur = null; appState.moviePlayer.gotoFrame(appState.moviePlayer.frame); playbackLoop.drawFrame(); };
       transformDrag = null;
@@ -530,7 +537,6 @@ export class StudioView extends View {
     dragSession = null;
     if (start.x === current.x && start.y === current.y && start.z === current.z) return;
     const delta = { x: current.x - start.x, y: current.y - start.y, z: current.z - start.z };
-    uiSounds.play(fShift ? 'moveall' : fCmd ? 'move1' : 'move'); // subroute / tweak / plain move
     // Compose-drag commit: cmd anchors a Tweak event at this route spot only,
     // shift translates the subroute's Add event, plain inserts a cumulative Move
     // at the cursor — "move the actor just from this frame on".
@@ -778,7 +784,7 @@ export class StudioView extends View {
     ccp: () => toggleCameraPopup(),
     port: () => togglePortalPopup(),
     book: () => OptionsEasel.show(),
-    map: () => { uiSounds.play('sectool'); ShareEasel.show(); },
+    map: () => { uiSounds.play('mapopen'); ShareEasel.show(); },
   };
   for (const [id, up, dn, x, y, w, h] of STUDIO_BTNS) {
     const b = new StudioButton(up, dn, x, y, w, h, ACTIONS[id] ? () => ACTIONS[id]() : null, TIP_IDS.has(id) ? id : null);
@@ -1163,7 +1169,7 @@ const scrollPopupCells = [];
     const def = TEXT_POPUP_DEFS[textPopup.kind];
     def.items.slice(textPopup.pageIndex * def.itemsPerPage, textPopup.pageIndex * def.itemsPerPage + def.itemsPerPage).forEach((item, i) => {
       const b = new ToolPopupCell(def, item, i, textPopupPick);
-      b.popup = textPopupGroup; b.clickSound = 'pselect';
+      b.popup = textPopupGroup; b.clickSound = 'sectool'; // text-attribute popups use the secondary-tool click (the spletter popups are the pselect ones)
       V.add(b);
       textPopup.cells.push(b); textPopupGroup.elements.push(b);
     });
@@ -1211,6 +1217,11 @@ const scrollPopupCells = [];
     constructor(list, i) {
       super(list.x, 98 + i * 74, 42, 74);
       this.list = list; this.i = i; this.cursor = CURSORS.pointer;
+      this.tipText = () => { // roll-call hover — the original's plain name tooltip
+        const a = thumbnails.rollCallActors(this.list)[this.list.offset + this.i];
+        const nm = (a?.data.name || a?.template?.name || '').trim();
+        return a && nm ? nm : null;
+      };
     }
     /** Paint the cell's frame + the actor's thumbnail. */
     draw(ctx) {
@@ -1223,7 +1234,7 @@ const scrollPopupCells = [];
       }
     }
     /** Click — select the cell's actor/prop in the editor. */
-    onClick() { const a = thumbnails.rollCallActors(this.list)[this.list.offset + this.i]; if (a) { uiSounds.play('select'); this.list.selected = this.list.offset + this.i; appState.setSelectedChildId(movieEdits.childIdOf(a)); textboxEdits.setSelectedTextbox(-1); textboxEdits.setFocusedTextbox(-1); studioHost.syncRollCall(); playbackLoop.drawFrame(); } }
+    onClick() { const a = thumbnails.rollCallActors(this.list)[this.list.offset + this.i]; if (a) { this.list.selected = this.list.offset + this.i; appState.setSelectedChildId(movieEdits.childIdOf(a)); textboxEdits.setSelectedTextbox(-1); textboxEdits.setFocusedTextbox(-1); studioHost.syncRollCall(); playbackLoop.drawFrame(); } }
   }
   class RollCallArrow extends Element {
     constructor(list, img, x, w, scroll) {
@@ -1255,7 +1266,7 @@ const scrollPopupCells = [];
     }
     const up = new RollCallArrow(list, list.upFace, list.x, 21, () => list.offset--);
     const dn = new RollCallArrow(list, list.downFace, list.x + 20, 20, () => list.offset++);
-    up.clickSound = 'pageup'; dn.clickSound = 'pagedn';
+    up.clickSound = 'brwzbtn'; dn.clickSound = 'brwzbtn'; // roll-call paging uses the browser-button click
     up.list = dn.list = list;
     V.add(up); V.add(dn);
     list.arrows.push(up, dn);
@@ -1293,10 +1304,14 @@ const scrollPopupCells = [];
   } }, 160);
   /** Create a chrome button with an optional tooltip id, registering a plain
    *  up/down `syncFace`. */
+  // Buttons that only open a popup/browser/easel/dialog are silent in the original —
+  // the sound comes from the surface opening (dropdn popup, pbrowse browser, ezlopen easel).
+  const SILENT_OPENERS = new Set(['1back', '1view', '1scen', '2actr', '2prop', '2splt', '2bio', '3horn', '3mike', '3note', '4new',
+    '4font', '4bold', '4size', '4colr', '4back', '4scrl', '2rot', '2tran', 'ccp', 'port']);
   const makeToolbarButton = (up, x, y, w, h, onclick) => {
     const dn = TB_DOWN[up] || up + 's';
     const b = new StudioButton(up, dn, x, y, w, h, onclick, TIP_IDS.has(up) ? up : null);
-    b.clickSound = 'sectool'; // the secondary-tool click
+    b.clickSound = SILENT_OPENERS.has(up) ? null : 'sectool'; // the secondary-tool click
     b.syncFace = () => { b.faceOverride = null; b.dirty(); };
     return b;
   };
@@ -1316,6 +1331,13 @@ const scrollPopupCells = [];
     tab.secondaryButtons = {};
     for (const [bmp, x, w, act, anim] of (tab.sec as any[])) { // act: 'tog:key' toggle | browser kind | command fn | none = radio tool; anim = cycling default faces
       const b = makeToolbarButton(bmp, x, 48, w || 50, 48, null);
+      if (bmp === '2bio') { // talent book is opt-in (settings → info); the original app never had this button
+        let vis = true;
+        Object.defineProperty(b, 'visible', {
+          get: () => vis && !!renderOptions.talentBook,
+          set: (v) => { vis = v; },
+        });
+      }
       if (anim) { // animated default face (cycles through cells); on/down shows the base face
         b.animFaces = anim; b.animIndex = 0;
         b.syncFace = () => { b.faceOverride = b.isOn || b.isDown ? bmp : b.animFaces[b.animIndex]; b.dirty(); };

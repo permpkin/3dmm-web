@@ -146,7 +146,7 @@ rollCallLists = [
   { x: 594, cellPrefix: 'rcp', upFace: 'rcpup', downFace: 'rcpdwn', filter: (a) => a.template.isProp, offset: 0, selected: -1, syncKey: '', cells: [], arrows: [] },
 ];
 /** Actors of a roll-call list — filtered from the player's live actor map. */
-rollCallActors = (L) => { return appState.moviePlayer ? [...appState.moviePlayer.actors.values()].filter(L.filter) : []; }
+rollCallActors = (L) => { return appState.moviePlayer ? [...appState.moviePlayer.actors.values()].filter(L.filter).sort((a, b) => a.data.arid - b.data.arid) : []; } // the original enumerates the movie's actor table in insertion (arid) order, not the scene's
 
 
 /** Draw an MBMP scaled into a w×h canvas — pixels index the social palette
