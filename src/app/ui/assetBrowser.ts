@@ -98,6 +98,8 @@ export class AssetBrowserView extends ModalView {
     super();
     this.openSound = 'pbrowse'; // the page-flip browser-open sound
     this.kind = kind; this.importItems = importItems;
+    const tipTopics = { fx: 'ktpcEaselHelp36', speech: 'ktpcEaselHelp38', music: 'ktpcEaselHelp39' }; // sound-picker browsers get the easel help tooltips
+    if (tipTopics[kind]) this.tipTopic = tipTopics[kind];
     const def = this.def = BROWSER_DEFS[kind];
     this.items = importItems || (kind === 'scene' ? appState.moviePlayer.movie.scenes.map((s, i) => ({ s, i }))
       : kind === 'cam' ? [...(thumbnails.backgroundThumbCatalogs.get(appState.moviePlayer.bkgd?.cno) ?? [])].sort((a, b) => a[0] - b[0]).map(([icam, mbmp]) => ({ cameraIndex: icam, name: `camera ${icam}`, mbmp }))
@@ -125,8 +127,8 @@ export class AssetBrowserView extends ModalView {
       this.cells.push(cell); this.add(cell);
     }
     const makeButton = (up, dn, x, y, w, h, act, clickSound = 'brwzbtn') => { const b = new StudioButton(up, dn, x, y, w, h, act); b.clickSound = clickSound; this.add(b); return b; };
-    makeButton('fwd', 'fwdc', def.x + def.forwardButton[0], def.y + def.forwardButton[1], 59, 46, () => { this.pageIndex = Math.min(this.pageCount() - 1, this.pageIndex + 1); this.invalidate(); }, 'pagedn');
-    makeButton('bback', 'bbackc', def.x + def.backButton[0], def.y + def.backButton[1], 59, 46, () => { this.pageIndex = Math.max(0, this.pageIndex - 1); this.invalidate(); }, 'pageup');
+    makeButton('fwd', 'fwdc', def.x + def.forwardButton[0], def.y + def.forwardButton[1], 59, 46, () => { this.pageIndex = Math.min(this.pageCount() - 1, this.pageIndex + 1); this.invalidate(); });
+    makeButton('bback', 'bbackc', def.x + def.backButton[0], def.y + def.backButton[1], 59, 46, () => { this.pageIndex = Math.max(0, this.pageIndex - 1); this.invalidate(); });
     if (def.okButton) makeButton('okay', 'okayc', def.x + def.okButton[0], def.y + def.okButton[1], 50, 48, () => {
       if (importItems) { // import pick -> into the browser's list
         if (this.selectedIndex < 0) return;

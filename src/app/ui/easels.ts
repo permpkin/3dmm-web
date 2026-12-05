@@ -90,7 +90,7 @@ export class SorterEasel extends EaselView {
   static show = () => { if (appState.moviePlayer) modalSlot.open(new SorterEasel()); };
   /** Build the panel, cells, ghost, tools, scroll arrows, and action buttons. */
   constructor() {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp32'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.makeImage('e3par', SORTER_X, SORTER_Y, 600, 350);
     this.items = appState.moviePlayer.movie.scenes.map((scene) => ({ scene, trans: scene.trans, name: scene.name || '', batch: null }));
     this.currentIndex = Math.max(0, appState.moviePlayer.sceneIndex);
@@ -359,7 +359,7 @@ export class RecorderEasel extends EaselView {
   static show = (kind) => modalSlot.open(new RecorderEasel(kind));
   /** Build the panel, thermometer, name input, and buttons. */
   constructor(kind) {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp37'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.kind = kind;
     this.makeImage('e5par', 202, 154, 236, 172);
     this.therm = new Thermometer(224, 184, 193, 22); // recording-length fill
@@ -434,7 +434,7 @@ export class ListenerEasel extends EaselView {
   static show = (a) => { if (a || appState.moviePlayer?.scene) modalSlot.open(new ListenerEasel(a)); };
   /** Build the columns for the sounds present at the current frame. */
   constructor(a) {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp34'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.a = a;
     const s = appState.moviePlayer.scene;
     const evs0 = a ? structuredClone(a.data.events) : structuredClone(s.frameEvents);
@@ -498,10 +498,10 @@ export class WordsDialog extends EaselView {
   static show = () => modalSlot.open(new WordsDialog());
   /** Build the panel + story/credits/cancel buttons. */
   constructor() {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp33'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.makeImage('book9', 132, 48, 376, 209);
-    this.makeButton('e6stor', 'e6stors', 174, 97, 136, 78, () => { modalSlot.close(); textboxEdits.insertTextbox(true); }).clickSound = 'pselect';   // story box
-    this.makeButton('e6scr1', 'e6scr1s', 329, 96, 136, 78, () => { modalSlot.close(); textboxEdits.insertTextbox(false); }).clickSound = 'pselect'; // credits box
+    this.makeButton('e6stor', 'e6stors', 174, 97, 136, 78, () => { modalSlot.close(); textboxEdits.insertTextbox(true); }).clickSound = 'brwzpic';   // story box — text-create cells use the browser pick sound
+    this.makeButton('e6scr1', 'e6scr1s', 329, 96, 136, 78, () => { modalSlot.close(); textboxEdits.insertTextbox(false); }).clickSound = 'brwzpic'; // credits box
     this.makeButton('cancel', 'cancelc', 430, 205, 50, 48, modalSlot.close);
   }
 }
@@ -775,7 +775,7 @@ export class ActionBrowser extends EaselView {
   /** Build the grid, preview actor, paging/cel buttons; `actions` is
    *  [{anid,name}] from the actor's template. */
   constructor(a, actions) {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp3A'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.openSound = 'pbrowse'; // the action browser opens like an asset picker
     this.a = a; this.actions = actions;
     const X = 62, Y = 54; // panel origin — child positions are relative to it
@@ -810,8 +810,8 @@ export class ActionBrowser extends EaselView {
     // the preview cycles cels on a ~6fps interval
     this.cycleTimer = setInterval(() => { if (this.cycling) { this.celn = (this.celn + 1) % this.ccel; this.pose(); } }, 1000 / FPS);
     this.onModalClose = () => { clearInterval(this.cycleTimer); previewRenderer.dispose(); };
-    this.makeButton('fwd', 'fwdc', X + 204, Y + 320, 59, 46, () => { this.pageIndex = Math.min(this.pageCount() - 1, this.pageIndex + 1); this.render(); }).clickSound = 'pagedn';
-    this.makeButton('bback', 'bbackc', X + 54, Y + 320, 59, 46, () => { this.pageIndex = Math.max(0, this.pageIndex - 1); this.render(); }).clickSound = 'pageup';
+    this.makeButton('fwd', 'fwdc', X + 204, Y + 320, 59, 46, () => { this.pageIndex = Math.min(this.pageCount() - 1, this.pageIndex + 1); this.render(); }).clickSound = 'brwzbtn';
+    this.makeButton('bback', 'bbackc', X + 54, Y + 320, 59, 46, () => { this.pageIndex = Math.max(0, this.pageIndex - 1); this.render(); }).clickSound = 'brwzbtn';
     this.makeButton('b5celbk', 'b5celbks', X + 447, Y + 290, 27, 16, () => this.step(-1)).clickSound = 'systepb';
     this.makeButton('b5celfw', 'b5celfws', X + 475, Y + 290, 27, 16, () => this.step(1)).clickSound = 'systepf';
     this.makeButton('okay', 'okayc', X + 431, Y + 320, 50, 48, () => this.commit());
@@ -914,7 +914,7 @@ export class CostumeEasel extends EaselView {
   /** Build the panel, preview actor seeded with the actor's current costume,
    *  name field, and mode/rotate/ok buttons. */
   constructor(a) {
-    super();
+    super();; this.tipTopic = 'ktpcEaselHelp35'; // easel-area dwell tooltip with the gem + More help link (easelhp.cht)
     this.a = a; this.template = a.template;
     const template = this.template;
     this.makeImage('e2par', 102, 100, 436, 347);
