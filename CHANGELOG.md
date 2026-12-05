@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.7.0 — 2026-12-05
+
+Original-fidelity pass across the studio — interactive help,
+selection looks, and the sounds the original actually played:
+
+- Easels and browsers now show the original's interactive help
+  tooltips: hover over the words dialog, scene sorter, sound
+  pickers, or action browser and the tip ends in the little gem
+  and a "More help" link — click it for the original's hot-help
+  panel with its purple headings, bullets, and clickable topics,
+  exactly as the 1995 hypertext help system rendered them
+- Tooltips use the original's flat gray balloon with purple
+  headings at the correct small size — no more oversized text or
+  red callout arrows where the original had none
+- The selection box is the original's orange and tilts with the
+  actor instead of staying screen-aligned, and time-frozen actors
+  show the original's blue frozen hilite
+- Selecting text in a text box inverts it the way the original's
+  256-color display did — through the palette, not RGB — so a
+  dark scene's highlight can come out green just like the original
+- UI sounds now match the original everywhere: grabbing an actor
+  plays the move sounds on mouse-down, drags chirp only when
+  direction flips, roll-call paging and browsers use the right
+  clicks, and many buttons that were noisy are correctly silent
+- The talent book is hidden by default and can be re-enabled from
+  the settings window (the tab is now called "info"), and its
+  formatting matches the original — centered actor names, purple
+  section headers, bold body text
+- Roll call lists actors in the original's movie-wide insertion
+  order instead of scene order
+
+Behind the scenes: the help topics are compiled offline from the
+original's open-source .cht files into a data bundle, so the
+balloon text, links, and layout are the original's own content
+rather than rewrites.
+
 ## 0.6.4 — 2026-12-05
 
 Movie text now renders in the real era-correct Comic Sans MS:
