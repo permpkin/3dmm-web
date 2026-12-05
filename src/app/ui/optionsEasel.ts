@@ -21,7 +21,7 @@ import { version } from '../../../package.json';
 export const PW = 380, ROW_H = 19, CAT_H = 15;
 /** Inner left/right inset for tab-view content (rows, fields, rules). */
 export const PAD = 2;
-const TABS = ['addons', 'graphics', 'about'];
+const TABS = ['addons', 'graphics', 'info'];
 const REPO = 'https://github.com/permpkin/3dmm-web';
 
 /** opt.* label key — selfShadowOp's string lives under 'shadowOpacity'. */
@@ -557,7 +557,7 @@ export class OptionsEasel extends EaselView {
     });
     this._expanded = new Set(); // addon records with the detail block open
     this._buildGraphics(this._groups.graphics, rows);
-    this._buildAbout(this._groups.about);
+    this._buildAbout(this._groups.info);
     this._buildAddons(this._groups.addons);
     this._showTab(tab);
   }
@@ -857,6 +857,8 @@ export class OptionsEasel extends EaselView {
       await expansionPacks.clearCache();
       location.reload(); // fresh fetch for every pack/vxp once the cache is gone
     }));
+    const tb = new OptCheck('talentBook', 0, g.h - ROW_H, g.w);
+    g.add(tb);
   }
 }
 

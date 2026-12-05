@@ -57,8 +57,9 @@
     "aaFsaa": "fsaa (2x supersample)",
     "tabGraphics": "graphics",
     "tabAddons": "addons",
-    "tabAbout": "about",
-    "wireframe": "wireframe"
+    "tabInfo": "info",
+    "wireframe": "wireframe",
+    "talentBook": "talent book"
   },
   "addon": {
     "empty": "no addons installed",

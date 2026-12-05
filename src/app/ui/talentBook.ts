@@ -92,36 +92,43 @@ class BioPage extends Element {
   }
 }
 
-/** The page's text column — the actor's name in bold plus a wrapped blurb. */
+/** The page's text column — matches the retail layout: the actor's name in
+ *  large centered black caps, then bold black body text under purple section
+ *  headers (the original's topic links were that purple). */
 class BioText extends TextElement {
-  constructor(page) { super('', 240, 62, 176, 345, { size: 11, align: 'left', bold: false }); this.page = page; }
+  constructor(page) { super('', 224, 62, 190, 345, { size: 11, align: 'left', bold: false }); this.page = page; }
   /** Paint the page's name + wrapped blurb column. */
   draw(ctx) {
     const actorIndex = TALENT_BOOK_ACTORS[this.page.pageIndex];
     if (actorIndex == null) return;
     const name = thumbnails.browserTemplates.actor[actorIndex]?.name || 'actor';
-    ctx.fillStyle = '#222'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
-    ctx.fillText(name, 0, 0, 176);
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#181410';
+    ctx.font = "bold 15px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+    ctx.textAlign = 'center';
+    ctx.fillText(name.toUpperCase(), 95, 0, 190);
+    ctx.textAlign = 'left';
     // The retail page had an RTXT topic with a Background section and a Dream
-    // Roles list — word-wrap both into the column under the bold headers.
+    // Roles list — word-wrap both into the column under the purple headers.
     const bio = TALENT_BOOK_BIOS[this.page.pageIndex];
     if (bio) {
-      let ly = 20;
+      let ly = 30;
       const wrap = (text) => {
-        ctx.font = "11px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+        ctx.fillStyle = '#181410';
+        ctx.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
         let line = '';
         for (const w of text.split(' ')) {
           const cand = line ? `${line} ${w}` : w;
-          if (ctx.measureText(cand).width > 160 && line) { ctx.fillText(line, 0, ly); line = w; ly += 13; }
+          if (ctx.measureText(cand).width > 188 && line) { ctx.fillText(line, 0, ly); line = w; ly += 15; }
           else line = cand;
         }
-        if (line) { ctx.fillText(line, 0, ly); ly += 13; }
+        if (line) { ctx.fillText(line, 0, ly); ly += 15; }
       };
       const head = (t) => {
-        ly += 6;
-        ctx.font = "bold 11px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
-        ctx.fillText(t, 0, ly); ly += 15;
+        ly += 8;
+        ctx.fillStyle = '#7e3485';
+        ctx.font = "bold 12px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
+        ctx.fillText(t, 0, ly); ly += 18;
       };
       head('Background'); wrap(bio.bg);
       head('Dream Roles'); wrap(bio.roles);
@@ -141,7 +148,7 @@ export class TalentBookView extends EaselView {
     this.makeImage('biopnl', 0, 0, 640, 480); // ring panel goes on top
     this.txt = new BioText(this.page);
     this.add(this.txt);
-    this.pageText = new TextElement('', 299, 427, 40, 22, { size: 12 }); // fits the gap between the nav arrows
+    this.pageText = new TextElement('', 299, 427, 40, 22, { size: 12, color: '#181410' }); // fits the gap between the nav arrows
     this.add(this.pageText);
     this.makeButton('bioback', 'biobackc', 229, 410, 69, 50, () => {
       if (this.page.pageIndex > 1) { uiSounds.play(Math.random() < 0.5 ? 'tbpageb1' : 'tbpageb2'); this.page.pageIndex--; this.render(); }

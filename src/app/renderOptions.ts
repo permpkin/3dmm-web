@@ -2,7 +2,7 @@
 // RENDER_OPTION_DEFS layout the canvas OptionsEasel renders.
 /** Live render options — persisted to localStorage on every change, pushed
  *  into the renderer via `setOpts`. */
-export const renderOptions: Record<string, any> = { modernLighting: false, shadows: false, castOnOthers: false, selfShadow: false, smoothTex: false, smoothVerts: false, scale2x: false, aa: false, aaMode: 4, wireframe: false, lightInt: 1, selfShadowOp: 0.65 };
+export const renderOptions: Record<string, any> = { modernLighting: false, shadows: false, castOnOthers: false, selfShadow: false, smoothTex: false, smoothVerts: false, scale2x: false, aa: false, aaMode: 4, wireframe: false, talentBook: false, lightInt: 1, selfShadowOp: 0.65 };
 try { Object.assign(renderOptions, JSON.parse(localStorage.getItem('opts3dmm') || '{}')); delete renderOptions.mute; delete renderOptions.fps24; } catch { /* bad saved options */ }
 if (renderOptions.aa && typeof renderOptions.aa !== 'boolean') { renderOptions.aaMode = renderOptions.aa; renderOptions.aa = true; } // migrate the old numeric aa value
 
