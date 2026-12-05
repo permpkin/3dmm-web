@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.0 — 2026-12-05
+
+Experimental v3dmm movie support, plus a text-rendering refinement:
+
+- Movies saved by v3dmm (`.vmm` files) now open — from the file
+  picker or a `?3mm=` link — with the expansion packs embedded in
+  the file imported automatically, so actors and props from mods
+  like the 3DMM Expansion Pack resolve the way they did under
+  v3dmm. Experimental: unusual mod content may still surface gaps
+- Movie text keeps its antialiasing while matching the original's
+  thin stroke weight — coverage erosion replaces the hard bilevel
+  cutoff, so glyphs stay smooth but slim like 1995 GDI rendered
+  them
+
+Behind the scenes: the `.vmm` container format was reverse-
+engineered from wild samples — a header naming the expansions,
+their `.vxp` archives concatenated behind it, and an ordinary
+CHN2 movie as the tail. Since the header's size table proves
+unreliable in real files, the parser validates zip boundaries
+through their central directories instead of trusting it.
+
 ## 0.7.0 — 2026-12-05
 
 Original-fidelity pass across the studio — interactive help,
