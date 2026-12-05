@@ -12,6 +12,7 @@ import { ChunkyFile } from '../format/chunky.ts';
 import { serializeMovie } from '../format/movie.ts';
 import { zipSync } from 'fflate';
 import { unzipCapped } from '../format/zip.ts';
+import { isVmm, parseVmm } from '../format/vmm.ts';
 import { playbackLoop } from './playbackLoop.ts';
 import { toastHost, baseUrl } from './resources.ts';
 import { editHistory } from './editHistory.ts';
@@ -230,6 +231,7 @@ class MovieDocument {
   openFile = async (f) => {
     const buf = await f.arrayBuffer();
     if (this._isZip(buf)) return this.openZip(buf, f.name, true, 'file');
+    if (isVmm(buf)) return this.openVmm(buf, f.name, true, 'file');
     return this.openMovie(buf, f.name, true, 'file');
   };
 
@@ -342,6 +344,30 @@ class MovieDocument {
     } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); telemetry.error(e, { op: 'saveMovie', name }, bytes); } }
   });
 
+  /** Open a v3dmm-enhanced movie (.vmm) — the embedded expansion zips import
+   *  as addon bundles before the appended CHN2 movie parses, mirroring how
+   *  v3dmm resolves the movie's content references. Rollback matches openZip. */
+  openVmm = async (buffer, name, cacheDoc = true, source = 'vmm') => {
+    let vmm;
+    try { vmm = parseVmm(buffer); }
+    catch (e) { toastHost.show(e.message); telemetry.track('movie_open_failed', { name, reason: 'vmm' }); return false; }
+    const pre = new Set(expansionPacks.addons);
+    let imported = 0;
+    for (const exp of vmm.expansions) {
+      if (!exp.zip) continue;
+      try {
+        const items = Object.entries(unzipCapped(exp.zip))
+          .filter(([p]) => !p.endsWith('/'))
+          .map(([p, bytes]) => ({ base: p.split('/').pop(), bytes }));
+        if (items.length) { await expansionPacks.importBundle(exp.name, `${name}:${exp.name}`, items, !cacheDoc); imported++; }
+      } catch { /* unreadable embedded archive — the movie still tries without it */ }
+    }
+    telemetry.track('movie_open_vmm', { name, expansions: imported });
+    const ok = this.openMovie(vmm.movie, name.replace(/\.vmm$/i, '.3mm'), cacheDoc, source);
+    if (!ok) for (const a of expansionPacks.addons) if (!pre.has(a)) expansionPacks.remove(a);
+    return ok;
+  };
+
   /** Open a movie by URL — bare names resolve under movies/ (the ?3mm=
    *  param), full URLs fetch as-is. Returns null on success, else a friendly
    *  error string for the open-failed dialog. */
@@ -366,6 +392,7 @@ class MovieDocument {
     const name = decodeURIComponent(new URL(url, location.href).pathname.split('/').pop()) || 'movie.3mm';
     let ok;
     if (this._isZip(buf)) ok = await this.openZip(buf, name, cacheDoc, 'url'); // zip bundle — its addons resolve, then the movie inside
+    else if (isVmm(buf)) ok = await this.openVmm(buf, name, cacheDoc, 'url');
     else {
       const magic = buf.byteLength >= 4 ? String.fromCharCode(...new Uint8Array(buf, 0, 4)) : '';
       if (magic !== 'CHN2' && magic !== '2NHC') return fail('not_chunky', `that file isn't a 3D Movie Maker movie`);

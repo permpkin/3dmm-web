@@ -108,7 +108,7 @@ src/render/            three.js renderer (renders into #view)
 
 ## URL params
 
-`?3mm=<url>` remote movie · `?mode=theatre|embed` · `?scene= ?frame= ?play`
+`?3mm=<url>` remote movie (.3mm, zip bundle, or v3dmm `.vmm` — embedded expansion zips import as session addons before the appended CHN2 movie parses) · `?mode=theatre|embed` · `?scene= ?frame= ?play`
 · `?packs=a,b` expansion pack paths · `?vxp=a,b` .vxp expansion URLs (`{a,b}` brace alternates expand; zip —
 fetched once, cached in IDB `mmsvxp`, unzipped into the same routing) · `?lang=` dictionary · `?opts=a,b`
 render flags · `?menu` open settings · `?castid=` CAF receiver app id.
