@@ -139,3 +139,22 @@ gated on it returning [].
 - Canvas text never reflows when a webfont lands — `main.ts` awaits
   `document.fonts.load` for Comic Neue before first paint (bundled in
   `public/fonts/`, wired via `@font-face` in index.html + styles.ts).
+
+## Font fidelity attempts (movie text vs original 3DMM)
+
+Goal: match the original's thin-looking Comic Sans text. Tried, in order:
+
+1. Comic Neue bundled webfont — too narrow/light AND wrong letterforms.
+2. System Comic Sans MS leading the stack — correct font + metrics, but
+   macOS/CoreText rasterizes ~2px strokes vs the original's ~1px.
+3. Comic Relief (SIL OFL metric-compatible clone) bundled — kept as the
+   Linux fallback (pixel-identical advance widths); does NOT fix weight.
+4. posterizeRegion binary alpha — matched the 8bpp look but killed AA.
+   User wants AA kept, just ~1 weight lighter.
+
+Landed: alpha-erosion in runBitmap's ALPHA_MAP (was a binary >=200 posterize
+that made text binary/aliased AND was the real source of the heavy look).
+K_ALPHA_CUT=110 drops faint coverage and rescales the rest 0..255 — strokes
+thin ~1px with AA retained. NOTE: the textbox code has BOTH a run cache and
+a layout cache; the runs are blitted from cached bitmaps, so alpha changes
+only affect new run renders — bust via reload when A/B testing.

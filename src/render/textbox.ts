@@ -418,9 +418,12 @@ const K_RUN_CACHE_MAX = 512;
 const runCache = new Map();
 let _scratch = null;
 const scratchCtx = () => (_scratch ||= document.createElement('canvas').getContext('2d'));
-// bilevel: solid above the GDI-like coverage point, dropped below it
+// alpha-erosion: the original rasterized a weight or two lighter than
+// CoreText/Skia do at these sizes — drop coverage below K_ALPHA_CUT and
+// rescale the rest to 0..255, thinning strokes ~1px while keeping AA edges.
+const K_ALPHA_CUT = 130;
 const ALPHA_MAP = new Uint8ClampedArray(256);
-for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i >= 200 ? 255 : 0;
+for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i <= K_ALPHA_CUT ? 0 : Math.round(((i - K_ALPHA_CUT) * 255) / (255 - K_ALPHA_CUT));
 
 /** Rasterize a text run into a cached bilevel bitmap — returns
  *  {bmp, ax, ay}; blit at (x - ax, y - ay) to land the middle-baseline
