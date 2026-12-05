@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.2 — 2026-12-05
+
+A fix for wrong-font text on slow or cold loads:
+
+- If a font finishes downloading after the page first paints, text
+  now re-renders in the correct face — previously the fallback
+  (Comic Relief / Comic Neue) stayed baked in for the whole
+  session, which is what made deployed copies sometimes show the
+  wrong font
+
 ## 0.8.1 — 2026-12-05
 
 Movie text gets thinner still — now a true match for the original's
