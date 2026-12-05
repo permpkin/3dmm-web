@@ -43,11 +43,58 @@ export function fontAttrToColor(lw, palette) {
 
 const KACR_YELLOW = 'rgb(255,255,0)'; // black text is drawn yellow — the default look
 
-/** Channel-wise inverse of an 'rgb(r,g,b)' css color (HiliteRc-style). */
-const invertColor = (c) => {
-  const m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(c || '');
-  return m ? `rgb(${255 - +m[1]},${255 - +m[2]},${255 - +m[3]})` : '#fff';
-};
+/* HiliteRc inversion: the original inverts the framebuffer byte-wise on its
+ * 8-bit palettized display — i.e. the palette INDEX is xor'd with 0xff and the
+ * pixel becomes whatever lives at the inverted index in the currently
+ * installed palette (socpal + scene-background overlay). NOT rgb inversion:
+ * black in a dark scene's palette inverts to bright green, not white. */
+let invPalCache = null, invPalKey = null;
+function inversePalette(palette) {
+  if (!palette) return null;
+  if (invPalKey === palette) return invPalCache;
+  const inv = [];
+  for (let i = 0; i < 256; i++) inv.push(palette[255 - i]);
+  // exact-color lookup: packed rgb -> palette index
+  const exact = new Map();
+  for (let i = 0; i < 256; i++) {
+    const c = palette[i];
+    if (c) exact.set((c[0] << 16) | (c[1] << 8) | c[2], i);
+  }
+  invPalCache = { inv, exact, near: new Map() };
+  invPalKey = palette;
+  return invPalCache;
+}
+/** Nearest palette index for an rgb — exact hits hit the map, otherwise a
+ *  linear scan cached per color (scene pixels repeat heavily). */
+function nearestIndex(inv, r, g, b) {
+  const key = ((r & 0xf8) << 13) | ((g & 0xf8) << 6) | (b >> 3); // quantized cache key
+  let idx = inv.near.get(key);
+  if (idx != null) return idx;
+  const exact = inv.exact.get((r << 16) | (g << 8) | b);
+  if (exact != null) { inv.near.set(key, exact); return exact; }
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < 256; i++) {
+    const c = invPalKey[i];
+    if (!c) continue;
+    const d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  inv.near.set(key, best);
+  return best;
+}
+/** Invert a canvas region through the palette-index table, in place. */
+function invertRegionPalette(ctx, x, y, w, h, inv) {
+  x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y));
+  w = Math.min(ctx.canvas.width - x, Math.round(w)); h = Math.min(ctx.canvas.height - y, Math.round(h));
+  if (w <= 0 || h <= 0) return;
+  const im = ctx.getImageData(x, y, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const idx = nearestIndex(inv, d[i], d[i + 1], d[i + 2]);
+    const c = inv.inv[idx] || [255, 255, 255]; // inv[i] = palette[255-i] — the original's byte-wise index inversion
+    d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+  }
+  ctx.putImageData(im, x, y);
+}
 
 /** Base character properties of a document — font/size from the RTXT header,
  *  yellow-on-clear colors, no offset. */
@@ -359,26 +406,27 @@ function dotFrameBW(ctx, l, t, r, b) {
   for (const [x, y] of dots) ctx.fillRect(x, y, 1, 1);
 }
 
-// Text-run rasterization cache. Canvas fillText always antialiases with
-// coverage-linear alpha, which reads far heavier than the thin stems GDI
-// produced — perceptually correct antialiasing needs gamma-corrected
-// coverage (a strictly linear-light operation), so each run is rasterized
-// once into an offscreen canvas and its alpha remapped through a gamma
-// curve: stems thin out, edges stay smooth. Bitmaps are blitted at integer
-// coords (no resampling) and cached per (font, color, text).
+// Text-run rasterization cache. Windows 95 GDI rendered text bilevel — no
+// font smoothing — and canvas fillText always antialiases with coverage-linear
+// alpha, which reads far heavier than GDI's thin one-pixel stems. Each run is
+// therefore rasterized once into an offscreen canvas and its alpha thresholded
+// hard: at >=200 the heavy macOS coverage thins to GDI-like solid stems instead
+// of fattening into blobs (a lower threshold thickens, gamma softens — both
+// visibly wrong against the original). Bitmaps are blitted at integer coords
+// (no resampling) and cached per (font, color, text).
 const K_RUN_CACHE_MAX = 512;
 const runCache = new Map();
 let _scratch = null;
 const scratchCtx = () => (_scratch ||= document.createElement('canvas').getContext('2d'));
-// alpha' = 255 * (alpha/255)^2.2, with the sub-8 haze floor dropped entirely
+// bilevel: solid above the GDI-like coverage point, dropped below it
 const ALPHA_MAP = new Uint8ClampedArray(256);
-for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i < 8 ? 0 : Math.round(255 * Math.pow(i / 255, 2.2));
+for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i >= 200 ? 255 : 0;
 
-/** Rasterize a text run into a cached gamma-corrected bitmap — returns
+/** Rasterize a text run into a cached bilevel bitmap — returns
  *  {bmp, ax, ay}; blit at (x - ax, y - ay) to land the middle-baseline
  *  point at (x, y). */
-function runBitmap(text, font, color, dyp) {
-  const key = font + '|' + color + '|' + text;
+function runBitmap(text, font, color, dyp, synbold) {
+  const key = font + '|' + color + '|' + text + (synbold ? '|b' : '');
   let e = runCache.get(key);
   if (e) return e;
   if (runCache.size >= K_RUN_CACHE_MAX) runCache.clear();
@@ -396,6 +444,7 @@ function runBitmap(text, font, color, dyp) {
   bctx.font = font; bctx.textBaseline = 'alphabetic'; bctx.textAlign = 'left';
   bctx.fillStyle = color;
   bctx.fillText(text, padX, padY + asc);
+  if (synbold) bctx.fillText(text, padX + 1, padY + asc); // GDI-synthesized bold — regular advances, stems thickened 1px
   const img = bctx.getImageData(0, 0, bw, bh);
   const d = img.data;
   for (let i = 3; i < d.length; i += 4) d[i] = ALPHA_MAP[d[i]];
@@ -405,9 +454,9 @@ function runBitmap(text, font, color, dyp) {
   return e;
 }
 
-/** Draw one text run as a gamma-corrected bitmap blit; y is the alphabetic baseline. */
-function drawRunText(ctx, text, x, y, font, color, dyp) {
-  const cr = runBitmap(text, font, color, dyp);
+/** Draw one text run as a bilevel bitmap blit; y is the alphabetic baseline. */
+export function drawRunText(ctx, text, x, y, font, color, dyp, synbold?) {
+  const cr = runBitmap(text, font, color, dyp, synbold);
   ctx.drawImage(cr.bmp, Math.round(x) - cr.ax, Math.round(y - cr.ay));
 }
 
@@ -450,15 +499,17 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
     }
     ctx.restore();
     if (sel && sel.textbox === textbox) {
-      // selection: invert the covered spans (classic highlight)
+      // selection: invert the covered spans — the original's HiliteRc inverts
+      // the framebuffer byte-wise (palette-index inversion), so the scene
+      // behind the box is composited in first, the text drawn normally, and
+      // the whole band inverted through the palette table afterwards — glyphs
+      // and background alike, exactly the original's framebuffer operation.
       const [a, b] = sel.a < sel.b ? [sel.a, sel.b] : [sel.b, sel.a];
-      if (a !== b) {
-        // HiliteRc: invert the covered range. Copy the rendered scene behind
-        // the box into the overlay first — a bare difference fill only sees
-        // overlay pixels, so a clear box over the scene would hilite as a flat
-        // white field (dark text goes white-on-white). The scene copy covers
-        // the glyphs, so redraw them in inverted colors afterward.
+      const inv = inversePalette(palette);
+      if (a !== b && inv) {
         const rects = caretRangeRects(textbox, ctx, palette, a, b);
+        // composite: scene copy + bg + normal text inside a spare pass —
+        // the overlay pixels inside the rects are what gets inverted
         ctx.save();
         ctx.beginPath();
         for (const r of rects) ctx.rect(r.x, r.y, r.w, r.h);
@@ -467,24 +518,21 @@ export function drawTextboxes(ctx, textboxes, palette, W, H, sel, sceneCanvas) {
           const sx = sceneCanvas.width / W, sy = sceneCanvas.height / H;
           ctx.drawImage(sceneCanvas, l * sx, t * sy, w * sx, h * sy, l, t, w, h);
           if (bg && bg !== 'invert') { ctx.fillStyle = bg; ctx.fillRect(l, t, w, h); }
-        }
-        ctx.globalCompositeOperation = 'difference';
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(l, t, w, h);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.textBaseline = 'middle';
-        for (const ln of plines) for (const r of ln.runs) {
-          const s = r.style;
-          const by = ln.y + ln.ascent - s.off;
-          if (s.back && s.back !== 'invert') { ctx.fillStyle = invertColor(s.back); ctx.fillRect(r.x, by - r.ascent, r.w, r.h); }
-          if (s.fore !== 'invert') {
-            ctx.font = fontKey(s);
-            ctx.fillStyle = invertColor(s.fore);
-            if (!r.tab) drawRunText(ctx, r.text, r.x, by, ctx.font, invertColor(s.fore), s.dyp);
-            if (s.grfont & 4) ctx.fillRect(r.x, by + Math.max(1, s.dyp / 10), r.w, Math.max(1, s.dyp / 14));
+          ctx.textBaseline = 'middle';
+          for (const ln of plines) for (const r of ln.runs) {
+            const s = r.style;
+            const by = ln.y + ln.ascent - s.off;
+            if (s.back && s.back !== 'invert') { ctx.fillStyle = s.back; ctx.fillRect(r.x, by - r.ascent, r.w, r.h); }
+            if (s.fore !== 'invert') {
+              ctx.font = fontKey(s);
+              ctx.fillStyle = s.fore;
+              if (!r.tab) drawRunText(ctx, r.text, r.x, by, ctx.font, s.fore, s.dyp);
+              if (s.grfont & 4) ctx.fillRect(r.x, by + Math.max(1, s.dyp / 10), r.w, Math.max(1, s.dyp / 14));
+            }
           }
         }
         ctx.restore();
+        for (const r of rects) invertRegionPalette(ctx, r.x, r.y, r.w, r.h, inv);
       }
       if (sel.caret != null) {
         const c = caretRect(textbox, ctx, palette, sel.caret);

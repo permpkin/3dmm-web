@@ -2,6 +2,24 @@
 import * as THREE from 'three';
 import { drawTextboxes } from './textbox.ts';
 
+/** Unit-cube edges for the selection box — each tagged with its two adjacent
+ *  faces (+x=0, -x=1, +y=2, -y=3, +z=4, -z=5) for visibility classification. */
+const SEL_EDGE_TABLE = [
+  { a: [-0.5, 0.5, 0.5], b: [0.5, 0.5, 0.5], f: [2, 4] },
+  { a: [-0.5, 0.5, -0.5], b: [0.5, 0.5, -0.5], f: [2, 5] },
+  { a: [-0.5, -0.5, 0.5], b: [0.5, -0.5, 0.5], f: [3, 4] },
+  { a: [-0.5, -0.5, -0.5], b: [0.5, -0.5, -0.5], f: [3, 5] },
+  { a: [0.5, -0.5, 0.5], b: [0.5, 0.5, 0.5], f: [0, 4] },
+  { a: [0.5, -0.5, -0.5], b: [0.5, 0.5, -0.5], f: [0, 5] },
+  { a: [-0.5, -0.5, 0.5], b: [-0.5, 0.5, 0.5], f: [1, 4] },
+  { a: [-0.5, -0.5, -0.5], b: [-0.5, 0.5, -0.5], f: [1, 5] },
+  { a: [0.5, 0.5, -0.5], b: [0.5, 0.5, 0.5], f: [0, 2] },
+  { a: [0.5, -0.5, -0.5], b: [0.5, -0.5, 0.5], f: [0, 3] },
+  { a: [-0.5, 0.5, -0.5], b: [-0.5, 0.5, 0.5], f: [1, 2] },
+  { a: [-0.5, -0.5, -0.5], b: [-0.5, -0.5, 0.5], f: [1, 3] },
+];
+
+
 /** Scene render size — the camera's native resolution, upscaled by the UI. */
 export const WIDTH = 544, HEIGHT = 306;
 
@@ -306,7 +324,18 @@ export class Renderer {
     // selection: 3D bounding box in world space around the selected actor
     this.selActor = null;
     this.hideEditorChrome = false; // export suppresses selection/textbox chrome without fighting the playback loop's per-frame re-stamping
-    this._selHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffffff);
+    // yellow wireframe like the original, with rear edges culled. A depth-only
+    // shell z-fought with the coplanar edges (broken/uneven lines), so instead
+    // the culling is geometric: the box is axis-aligned in world space, making
+    // face visibility a sign test — exact hidden-line removal with no coplanar
+    // geometry. depthTest stays on, so scene geometry still occludes the lines.
+    this._selEdges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xf0c704 })); // kiclrNormalHilite — palette index 108 = rgb(240,199,4)
+    this._selFrozen = new THREE.Color(0x877afa); // kiclrTimeFreezeHilite — palette index 43 = rgb(135,122,250)
+    this._selNormal = new THREE.Color(0xf0c704);
+    this._selEdges.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 2 * 3), 3));
+    this._selEdges.frustumCulled = false;
+    this._selHelper = new THREE.Group();
+    this._selHelper.add(this._selEdges);
     this._selHelper.visible = false;
     this.scene.add(this._selHelper);
     this._selUnion = new THREE.Box3(); this._selPartBox = new THREE.Box3();
@@ -504,19 +533,62 @@ export class Renderer {
         });
       }
       for (let k = n; k < this.meshPool.length; k++) this.meshPool[k].visible = false;
-      // selection bounding box: union of the selected actor's part bounds, in world space
+      // selection bounding box — the original's BrActorToBounds: union of each
+      // part's model-space bounds transformed into the actor ROOT's local frame,
+      // drawn via a unit cube parented under the root actor (BR_RSTYLE_BOUNDING_EDGES),
+      // so the box is object-aligned and rotates/scales with the actor. Rear-edge
+      // culling is geometric: a face is front-facing when the camera sits on the
+      // outer side of its plane — exact hidden-line removal with no coplanar geometry.
       const sa = this.hideEditorChrome ? null : this.selActor;
       if (sa && sa.onStage) {
         this._selUnion.makeEmpty();
         const world = sa.partWorldMatrices();
+        const rootInv = toMatrix4(sa.rootMatrix).invert();
+        const rel = new THREE.Matrix4(), corner = new THREE.Vector3();
         sa.parts.forEach((part, i) => {
           if (!part.model) return;
           const g = this.opts.smoothVerts ? this._geometrySmooth(part.model) : this._geometry(part.model);
           if (!g.boundingBox) g.computeBoundingBox();
-          this._selUnion.union(this._selPartBox.copy(g.boundingBox).applyMatrix4(toMatrix4(world[i])));
+          rel.multiplyMatrices(rootInv, toMatrix4(world[i])); // part matrix relative to the root frame
+          const bb = g.boundingBox;
+          for (let ci = 0; ci < 8; ci++) {
+            corner.set(ci & 1 ? bb.max.x : bb.min.x, ci & 2 ? bb.max.y : bb.min.y, ci & 4 ? bb.max.z : bb.min.z).applyMatrix4(rel);
+            this._selUnion.expandByPoint(corner);
+          }
         });
         this._selHelper.visible = !this._selUnion.isEmpty();
-        if (this._selHelper.visible) { this._selHelper.box.copy(this._selUnion); this._selHelper.updateMatrixWorld(true); }
+        if (this._selHelper.visible) {
+          // world matrix: rootMatrix x (translate center x scale size) — the box lives in the root frame
+          const c = this._selUnion.getCenter(new THREE.Vector3()), z = this._selUnion.getSize(new THREE.Vector3());
+          const local = new THREE.Matrix4().makeScale(z.x, z.y, z.z).setPosition(c.x, c.y, c.z);
+          this._selHelper.matrixAutoUpdate = false;
+          this._selHelper.matrix.multiplyMatrices(toMatrix4(sa.rootMatrix), local);
+          this._selHelper.matrixWorld.copy(this._selHelper.matrix);
+          this._selEdges.material.color.copy(sa.frozen ? this._selFrozen : this._selNormal);
+          // face visibility in the box's rotated frame: face +k is front-facing
+          // when (camPos - faceCenter) · axis_k > 0 in world space
+          const e = this._selHelper.matrixWorld.elements;
+          const ce = this.camera.matrixWorld.elements;
+          const cam = new THREE.Vector3(ce[12], ce[13], ce[14]);
+          const ctr = new THREE.Vector3(e[12], e[13], e[14]);
+          const ax = new THREE.Vector3(e[0], e[1], e[2]), ay = new THREE.Vector3(e[4], e[5], e[6]), az = new THREE.Vector3(e[8], e[9], e[10]);
+          const toCam = cam.clone().sub(ctr);
+          // exact face-plane test: the face center sits half the axis vector out from
+          // the box center, so the threshold is |axis|^2 / 2 — using the center plane
+          // instead would misclassify close cameras on elongated boxes
+          const hx = ax.lengthSq() / 2, hy = ay.lengthSq() / 2, hz = az.lengthSq() / 2;
+          const fv = [toCam.dot(ax) > hx, toCam.dot(ax) < -hx, toCam.dot(ay) > hy, toCam.dot(ay) < -hy, toCam.dot(az) > hz, toCam.dot(az) < -hz]; // +x -x +y -y +z -z
+          const pos = this._selEdges.geometry.attributes.position;
+          let ne = 0;
+          for (const edge of SEL_EDGE_TABLE) {
+            if (!fv[edge.f[0]] && !fv[edge.f[1]]) continue;
+            pos.setXYZ(ne * 2, edge.a[0], edge.a[1], edge.a[2]);
+            pos.setXYZ(ne * 2 + 1, edge.b[0], edge.b[1], edge.b[2]);
+            ne++;
+          }
+          pos.needsUpdate = true;
+          this._selEdges.geometry.setDrawRange(0, ne * 2);
+        }
       } else this._selHelper.visible = false;
       // light-space depth pass: render actors into depth+id maps from the key light's view
       let mapOk = false;
