@@ -421,9 +421,36 @@ const scratchCtx = () => (_scratch ||= document.createElement('canvas').getConte
 // alpha-erosion: the original rasterized a weight or two lighter than
 // CoreText/Skia do at these sizes — drop coverage below K_ALPHA_CUT and
 // rescale the rest to 0..255, thinning strokes ~1px while keeping AA edges.
-const K_ALPHA_CUT = 130;
+const K_ALPHA_CUT = 90;
 const ALPHA_MAP = new Uint8ClampedArray(256);
 for (let i = 0; i < 256; i++) ALPHA_MAP[i] = i <= K_ALPHA_CUT ? 0 : Math.round(((i - K_ALPHA_CUT) * 255) / (255 - K_ALPHA_CUT));
+
+// supersample: rasterize runs at K_TEXT_SCALE x size and downscale on blit —
+// the rasterizer gets more pixels to work with, so small text keeps smoother,
+// better-hinted strokes (closer to the original's light look).
+const K_TEXT_SCALE = 3;
+const scaleFont = (font, k) => font.replace(/(\d+(?:\.\d+)?)px/, (m, n) => `${+n * k}px`);
+
+// spatial erosion: K_ERODE_PX min-filter passes over the supersampled bitmap —
+// each pass physically removes one supersampled pixel (~1/3 output px) from
+// every stroke edge, thinning stems the coverage curve alone can't reach.
+const K_ERODE_PX = 1;
+function erodeAlpha(d, w, h) {
+  const tmp = new Uint8ClampedArray(w * h);
+  for (let pass = 0; pass < K_ERODE_PX; pass++) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let m = d[(y * w + x) * 4 + 3];
+        if (x > 0) m = Math.min(m, d[(y * w + x - 1) * 4 + 3]);
+        if (x < w - 1) m = Math.min(m, d[(y * w + x + 1) * 4 + 3]);
+        if (y > 0) m = Math.min(m, d[((y - 1) * w + x) * 4 + 3]);
+        if (y < h - 1) m = Math.min(m, d[((y + 1) * w + x) * 4 + 3]);
+        tmp[y * w + x] = m;
+      }
+    }
+    for (let i = 0; i < w * h; i++) d[i * 4 + 3] = tmp[i];
+  }
+}
 
 /** Rasterize a text run into a cached bilevel bitmap — returns
  *  {bmp, ax, ay}; blit at (x - ax, y - ay) to land the middle-baseline
@@ -434,25 +461,28 @@ function runBitmap(text, font, color, dyp, synbold) {
   if (e) return e;
   if (runCache.size >= K_RUN_CACHE_MAX) runCache.clear();
   const mc = scratchCtx();
-  mc.font = font;
+  const sfont = K_TEXT_SCALE > 1 ? scaleFont(font, K_TEXT_SCALE) : font;
+  const sdyp = dyp * K_TEXT_SCALE;
+  mc.font = sfont;
   const mm = mc.measureText(text);
-  const asc = mm.fontBoundingBoxAscent || dyp * 0.8;
-  const desc = mm.fontBoundingBoxDescent || dyp * 0.2;
-  const padX = Math.ceil(dyp * 0.3) + 2, padY = 2;
+  const asc = mm.fontBoundingBoxAscent || sdyp * 0.8;
+  const desc = mm.fontBoundingBoxDescent || sdyp * 0.2;
+  const padX = Math.ceil(sdyp * 0.3) + 2, padY = 2;
   const bw = Math.max(1, Math.ceil(mm.width) + padX * 2);
   const bh = Math.max(1, Math.ceil(asc + desc) + padY * 2);
   const bmp = document.createElement('canvas');
   bmp.width = bw; bmp.height = bh;
   const bctx = bmp.getContext('2d', { willReadFrequently: true });
-  bctx.font = font; bctx.textBaseline = 'alphabetic'; bctx.textAlign = 'left';
+  bctx.font = sfont; bctx.textBaseline = 'alphabetic'; bctx.textAlign = 'left';
   bctx.fillStyle = color;
   bctx.fillText(text, padX, padY + asc);
-  if (synbold) bctx.fillText(text, padX + 1, padY + asc); // GDI-synthesized bold — regular advances, stems thickened 1px
+  if (synbold) bctx.fillText(text, padX + K_TEXT_SCALE, padY + asc); // GDI-synthesized bold — regular advances, stems thickened 1px
   const img = bctx.getImageData(0, 0, bw, bh);
   const d = img.data;
   for (let i = 3; i < d.length; i += 4) d[i] = ALPHA_MAP[d[i]];
+  erodeAlpha(d, bw, bh);
   bctx.putImageData(img, 0, 0);
-  e = { bmp, ax: padX, ay: padY + asc };
+  e = { bmp, ax: padX / K_TEXT_SCALE, ay: (padY + asc) / K_TEXT_SCALE, inv: K_TEXT_SCALE };
   runCache.set(key, e);
   return e;
 }
@@ -460,7 +490,8 @@ function runBitmap(text, font, color, dyp, synbold) {
 /** Draw one text run as a bilevel bitmap blit; y is the alphabetic baseline. */
 export function drawRunText(ctx, text, x, y, font, color, dyp, synbold?) {
   const cr = runBitmap(text, font, color, dyp, synbold);
-  ctx.drawImage(cr.bmp, Math.round(x) - cr.ax, Math.round(y - cr.ay));
+  const k = cr.inv || 1;
+  ctx.drawImage(cr.bmp, x - cr.ax, y - cr.ay, cr.bmp.width / k, cr.bmp.height / k);
 }
 
 /**
