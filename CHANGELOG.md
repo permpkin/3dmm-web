@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 — 2026-12-05
+
+Movie text gets thinner still — now a true match for the original's
+light stroke weight:
+
+- Text is rasterized at 3x size and downscaled when drawn, so small
+  glyphs keep smooth, well-hinted edges instead of chunky pixels
+- A morphological erosion pass physically removes a fraction of a
+  pixel from every stroke edge — the coverage curve alone couldn't
+  get strokes this thin without losing antialiasing
+
 ## 0.8.0 — 2026-12-05
 
 Experimental v3dmm movie support, plus a text-rendering refinement:
