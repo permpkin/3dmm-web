@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.3 — 2026-12-07
+
+Crash fix and quieter error reporting:
+
+- Fixed a crash that could hit during startup when a font finished
+  downloading before the renderer existed
+- Exporting a movie with no frames now just shows the failure toast
+  instead of also reporting an error
+
+Behind the scenes: client-side network drops (flaky connections,
+asset fetches failing) are no longer sent to error reporting — they
+were noise the app can't act on.
+
 ## 0.8.2 — 2026-12-05
 
 A fix for wrong-font text on slow or cold loads:
