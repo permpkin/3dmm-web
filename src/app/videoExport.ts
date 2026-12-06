@@ -226,7 +226,10 @@ export const exportMovie = async ({ player, sceneRenderer, soundQueue, contentLi
     const timeline = new AudioTimeline();
     onProgress(0.02);
     const scan = await scanTimeline(player, timeline, support.audio ? resolveSnd : async () => null, signal);
-    if (!scan.frames) throw new Error('nothing to export — the movie has no frames');
+    if (!scan.frames) { // expected failure (empty movie) — toast only, never reported
+      const e: any = new Error('nothing to export — the movie has no frames');
+      e.userFacing = true; throw e;
+    }
     const seconds = Math.max(scan.seconds, scan.audioEnd);
     // --- pass 2: re-scan, rendering + encoding video frames
     player.loadScene(0);

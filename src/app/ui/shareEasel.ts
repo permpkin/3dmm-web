@@ -347,7 +347,7 @@ export class ShareEasel extends EaselView {
     } catch (e) {
       modalSlot.close();
       if (writable) { try { await writable.close(); } catch { /* already closing */ } } // leaves a partial/empty file — the user cancelled or the render failed
-      if (e?.name !== 'AbortError') { toastHost.show(localizer.translate('share.exportFailed', { err: e.message || e })); telemetry.errorOnce(e, { op: 'video_export' }); }
+      if (e?.name !== 'AbortError') { toastHost.show(localizer.translate('share.exportFailed', { err: e.message || e })); if (!e?.userFacing) telemetry.errorOnce(e, { op: 'video_export' }); }
     } finally {
       this._exporting = false; this._exportBtn.enabled = !!this._support?.video && !this._noFrames;
     }
