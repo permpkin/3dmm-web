@@ -56,6 +56,7 @@ const refreshTextAfterFont = (() => {
   return () => { // debounce: loadingdone fires per fetch batch
     clearTimeout(t);
     t = setTimeout(async () => {
+      if (!appState.sceneRenderer || !appState.moviePlayer) return; // still booting — nothing painted to invalidate
       const { clearTextCaches } = await import('./render/textbox.ts');
       clearTextCaches(appState.moviePlayer);
       playbackLoop.drawFrame();
