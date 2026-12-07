@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.5 — 2026-12-07
+
+One sceneless-mode fix:
+
+- On a fresh movie (before picking a scene), buttons hidden under
+  the disabled strips could still be clicked and still showed
+  tooltips — they're now properly inert
+
 ## 0.8.4 — 2026-12-07
 
 Tooltip fixes and cleanup:
