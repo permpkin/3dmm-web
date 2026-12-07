@@ -1417,7 +1417,7 @@ const scrollPopupCells = [];
   const stripLids = [];
   for (const [bmp, x, y, w, h] of ([['door0', 0, 47, 640, 51], ['covr5c', 0, 410, 362, 56], ['covr7c', 364, 410, 110, 56]] as [string,number,number,number,number][])) { // lid bitmaps over the disabled strips
     const image = new ImageElement(bmp, x, y, w, h);
-    image.visible = false; image.pickable = false;
+    image.visible = false; image.pickable = true; // ImageElement defaults pickable=false; lids must absorb clicks so covered buttons can't be hit
     V.add(image);
     stripLids.push(image);
   }
