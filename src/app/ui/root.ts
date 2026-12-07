@@ -40,7 +40,7 @@ export class UiRoot extends Element {
     this.toast = new Toast();   // toastHost.show() overlay — always on top
     this.toast._ui = this;
     this.toast.root = this;
-    this.tips = new Element(0, 0, UI_WIDTH, UI_HEIGHT); // showCallout balloons — above views, under toast
+    this.tips = new Element(0, 0, UI_WIDTH, UI_HEIGHT); // dwell tooltips — above views, under toast
     this.tips.pickable = false;
     this.tips.root = this;
     this.dirtyRects = [];

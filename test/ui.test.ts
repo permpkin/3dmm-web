@@ -109,28 +109,24 @@ describe('paint order', () => {
   });
 });
 
-describe('balloon skins', () => {
-  // Regression: CALLOUT_SKINS[1] once had a 6-element tvz row — the destructure left
-  // `r` undefined, every flex length went NaN, and the balloon silently drew
-  // only its top strip (tip appeared "behind" the toolbar).
-  it('every CALLOUT_SKINS tile row is well-formed and covers the dest axis', async () => {
-    const { CALLOUT_SKINS, gortFlexSegments } = await import('../src/app/ui/tooltips.ts');
-    for (const [dir, c] of Object.entries(CALLOUT_SKINS)) {
-      const [, , , , , , , , thz, tvz] = c as any[];
-      for (const row of [thz, tvz]) {
-        expect(row.length, `dir ${dir} row length`).toBe(7);
-        for (let D = 60; D <= 240; D += 45) {
-          const segs = gortFlexSegments(row, D);
-          let d = 0;
-          for (const [s, sl, dOff, dl] of segs) {
-            expect(Number.isFinite(s), `dir ${dir} src`).toBe(true);
-            expect(Number.isFinite(dl), `dir ${dir} dstLen`).toBe(true);
-            expect(dOff, `dir ${dir} dst contiguity`).toBe(d);
-            expect(sl, `dir ${dir} src len`).toBeGreaterThanOrEqual(0);
-            d = dOff + dl;
-          }
-          expect(d, `dir ${dir} D=${D} coverage`).toBeGreaterThanOrEqual(D);
+describe('tooltip skins', () => {
+  // Regression: a malformed tile row leaves flex lengths NaN and the 9-slice
+  // silently draws only its top strip.
+  it('the tooltip tile rows are well-formed and cover the dest axis', async () => {
+    const { NAMETIP_HZ, NAMETIP_VZ, gortFlexSegments } = await import('../src/app/ui/tooltips.ts');
+    for (const [name, row] of Object.entries({ NAMETIP_HZ, NAMETIP_VZ })) {
+      expect(row.length, `${name} row length`).toBe(7);
+      for (let D = 20; D <= 240; D += 45) {
+        const segs = gortFlexSegments(row, D);
+        let d = 0;
+        for (const [s, sl, dOff, dl] of segs) {
+          expect(Number.isFinite(s), `${name} src`).toBe(true);
+          expect(Number.isFinite(dl), `${name} dstLen`).toBe(true);
+          expect(dOff, `${name} dst contiguity`).toBe(d);
+          expect(sl, `${name} src len`).toBeGreaterThanOrEqual(0);
+          d = dOff + dl;
         }
+        expect(d, `${name} D=${D} coverage`).toBeGreaterThanOrEqual(D);
       }
     }
   });

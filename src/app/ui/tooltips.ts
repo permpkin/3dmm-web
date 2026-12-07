@@ -3,38 +3,17 @@ import { baseUrl } from '../resources.ts';
 import { uiRoot, UI_WIDTH, UI_HEIGHT } from './root.ts';
 import { Element } from './element.ts';
 import { localizer } from '../localization.ts';
-import { telemetry } from '../telemetry.ts';
 import { drawRunText } from '../../render/textbox.ts';
 import { uiSounds } from './uiSounds.ts';
-// Dwell tooltips — callout balloons drawn from 9-slice skins (cobllnN.png)
-// with the red arrow baked in; the skin's reg point is the arrow tip. Hovering
-// a control ~1.2s shows its tip (suppressed while playing). ------------
-/** Balloon skin table, keyed by arrow direction — [bitmap w,h, arrow-tip
- *  reg (x,y), borders L,T,R,B, horizontal tile row, vertical tile row].
- *  Arrows: 1/2/3 = up-left/mid/right, 4 = right, 5/6/7 = down-right/mid/left,
- *  8 = left. */
-export const CALLOUT_SKINS = {
-  0: [167, 122,  83,  61,  5,  4,  5,  4, [8, 151, 8, 0,  0,  0, 8], [8, 106, 8, 0,  0,  0, 8]],
-  1: [190, 143,   1,   1, 29, 28,  8,  8, [36, 146, 8, 0,  0,  0, 8], [32, 103, 8, 0,  0,  0, 8]],
-  2: [168, 156,  83,   1,  4, 41,  8,  8, [8,  58,  8, 35, 60, 8, 8], [42, 108, 8, 0,  0,  0, 8]],
-  3: [191, 145, 189,   2,  4, 30, 32,  8, [8, 147, 8, 0,  0, 0, 36], [34, 103, 4, 0,  0,  0, 8]],
-  4: [204, 122, 201,  65,  4,  3, 46,  8, [8, 148, 8, 0,  0, 0, 48], [8,  40, 4, 34, 40, 4, 8]],
-  5: [192, 146, 189, 143,  4,  3, 32, 32, [8, 148, 8, 0,  0, 0, 36], [8, 102, 8, 0,  0, 0, 36]],
-  6: [168, 157,  83, 155,  4,  3,  8, 38, [8,  60, 8, 33, 60, 8, 8], [8, 105, 8, 0, 0, 0, 44]],
-  7: [191, 147,   0, 147, 30,  3,  8, 28, [34, 149, 8, 0, 0, 0, 8],  [8, 101, 8, 0,  0, 0, 38]],
-  8: [203, 122,   0,  66, 32,  3,  8,  8, [42, 150, 8, 0,  0,  0, 8], [8,  40, 4, 34, 32, 4, 8]],
-};
-// Balloon skin images — loaded eagerly from public/textures.
-const calloutImages: Record<number, HTMLImageElement> = {};
-for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
-  const image = new Image(); image.src = baseUrl + 'textures/coblln' + n + '.png'; calloutImages[n] = image;
-}
+// Dwell tooltips — plain tiled boxes drawn from the 9-slice tooltip skin
+// (tooltip.png). Hovering a control ~1.2s shows its tip (suppressed while
+// playing). ------------
 // The plain name tooltip skin (roll-call thumbs) — original shared/bmp/tooltip.bmp.
 const nameTipImage = new Image(); nameTipImage.src = baseUrl + 'textures/tooltip.png';
 if (typeof window !== 'undefined') (window as any).__tipTile = nameTipImage; // shared with the hot-help window (help.ts)
 const nameTipReady = new Promise((r) => { if (nameTipImage.complete) r(0); else { nameTipImage.onload = r; nameTipImage.onerror = () => r(0); } });
 // GORT rows decoded from sharhelp.cht's TILEDEFs — horizontal [4,160,8,0,0,0,4], vertical [3,50,8,0,0,0,3]
-const NAMETIP_HZ = [4, 160, 8, 0, 0, 0, 4], NAMETIP_VZ = [3, 50, 8, 0, 0, 0, 3];
+export const NAMETIP_HZ = [4, 160, 8, 0, 0, 0, 4], NAMETIP_VZ = [3, 50, 8, 0, 0, 0, 3];
 const NAMETIP_FONT = "18px 'Comic Sans MS', 'Comic Neue', cursive, sans-serif";
 const NAMETIP_PADL = 26, NAMETIP_PADR = 10, NAMETIP_PADT = 8, NAMETIP_PADB = 8;
 const NAMETIP_MINW = 256;
@@ -54,12 +33,10 @@ class NameTip extends Element {
       for (const [sx, sw, dx, dw] of gortFlexSegments(NAMETIP_HZ, this.w))
         ctx.drawImage(nameTipImage, sx, sy, sw, sh, dx, dy, dw, dh);
     const asc = Math.round(this.h / 2) + 8; // alphabetic baseline, optically centered
-    drawRunText(ctx, this.text, NAMETIP_PADL, asc, NAMETIP_FONT, '#000', 18);
+    drawRunText(ctx, this.text, NAMETIP_PADL, asc, NAMETIP_FONT, '#000', 18, 0, 1);
   }
 }
 
-const calloutImagesReady = Promise.all(Object.entries(calloutImages).map(([n, image]: [string, HTMLImageElement]) =>
-  image.complete ? 0 : new Promise((r) => { image.onload = r; image.onerror = () => { telemetry.crumb(`callout skin failed: coblln${n}`, { url: image.src }, 'asset', 'warning'); r(0); }; })));
 /** Stretch a 9-slice tile row to length D — the row is [cap-len, flex-len,
  *  flex-min, mid-len, flex2-len, flex2-min, cap-len]; returns
  *  [srcOff,srcLen,dstOff,dstLen][] segments to blit. */
@@ -80,13 +57,6 @@ export function gortFlexSegments(t, D) {
   s += rf; seg(r, r);
   return segs;
 }
-/** Map a source coord through the flexed axis to its dest coord — used to
- *  place the balloon so the skin's arrow-tip reg lands on the target. */
-export function gortFlexMap(t, D, v) {
-  for (const [s, sl, d] of gortFlexSegments(t, D)) if (v < s + sl) return d + v - s;
-  return D;
-}
-
 // The tip layer sits above the view stack (added in UiRoot._rebuild).
 const tooltipLayer = () => uiRoot.tips;
 
@@ -101,11 +71,13 @@ const TIP_GAP = 9;
 /** Wrap styled runs into lines: returns {lines:[[{text,bold,color,x}]..], w, h}. */
 function layoutRuns(parts, maxW, ctx, fontFn = TIP_FONT) {
   const tokens = []; // {text, cls} word tokens; '\n' breaks
-  for (const [txt, cls] of parts)
-    for (const seg of String(txt).split('\n')) {
+  for (const [txt, cls] of parts) {
+    const segs = String(txt).split('\n');
+    segs.forEach((seg, i) => { // a trailing '\n' ends the line — its empty tail seg must not add a second break (blank line)
       for (const wd of seg.split(/(\s+)/).filter((w) => w.length)) tokens.push({ text: wd, cls });
-      tokens.push({ br: true });
-    }
+      if (seg.length || i < segs.length - 1) tokens.push({ br: true });
+    });
+  }
   if (tokens.length && tokens[tokens.length - 1].br) tokens.pop();
   const lines = []; let line = [], lx = 0;
   const meas = (w, st) => { ctx.font = fontFn(st); return ctx.measureText(w).width; };
@@ -126,62 +98,7 @@ function layoutRuns(parts, maxW, ctx, fontFn = TIP_FONT) {
   return { lines, w: Math.max(0, ...lines.map((l) => l.length ? l[l.length - 1].x + l[l.length - 1].w : 0)), h: y };
 }
 
-/** A callout balloon — 9-slice tiled skin with wrapped text runs. `sticky`
- *  balloons stay until dismissed (any pointerdown). */
-class Balloon extends Element {
-  constructor(dir, gx, gy, W, H, parts, sticky, ctx2) {
-    super(Math.round(gx), Math.round(gy), Math.round(W), Math.round(H));
-    this.dir = dir; this.parts = parts; this.sticky = sticky;
-    const [, , , , bl, bt, br, bb] = CALLOUT_SKINS[dir];
-    const lay = layoutRuns(parts, Math.min(W - bl - br - 2 * TIP_GAP, 200), ctx2);
-    this.lay = lay; this.bl = bl; this.bt = bt; this.br = br; this.bb = bb;
-  }
-  /** Paint the 9-slice skin stretched to fit, then the text runs. */
-  draw(ctx) {
-    const img = calloutImages[this.dir];
-    if (!img.complete || !img.naturalWidth) return;
-    const [, , , , , , , , thz, tvz] = CALLOUT_SKINS[this.dir];
-    ctx.imageSmoothingEnabled = false;
-    for (const [sy, sh, dy, dh] of gortFlexSegments(tvz, this.h))
-      for (const [sx, sw, dx, dw] of gortFlexSegments(thz, this.w))
-        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
-    // text runs in the content rc
-    for (const line of this.lay.lines) for (const r of line) {
-      ctx.font = TIP_FONT(r); ctx.fillStyle = r.color;
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText(r.text, this.bl + TIP_GAP + r.x, this.bt + TIP_GAP + line.y);
-    }
-  }
-}
-
 const measCtx = document.createElement('canvas').getContext('2d');
-/** Show a balloon at `target` (Element or {x,y,w,h} logical rect) — tries
- *  arrow directions in preference order until one fits onscreen. `parts` are
- *  [text, hot?][] runs; `sticky` balloons stay until clicked. Returns the
- *  element or null. */
-function showCalloutImpl(target, parts, sticky) {
-  let tx, ty;
-  if (target instanceof Element) { const [ax, ay] = target.abs(); tx = ax + target.w / 2; ty = ay + target.h / 2; }
-  else { tx = target.x + (target.w || 0) / 2; ty = target.y + (target.h || 0) / 2; }
-  const up = ty < 220, right = tx < 420;
-  const pref = up ? (right ? [2, 1, 3, 8, 4, 7, 6, 5, 0] : [2, 3, 1, 4, 8, 5, 6, 7, 0])
-                  : (right ? [6, 7, 5, 8, 4, 1, 2, 3, 0] : [6, 5, 7, 4, 8, 3, 2, 1, 0]);
-  for (const dir of pref) {
-    const [bw, bh, rx, ry, bl, bt, br, bb, thz, tvz] = CALLOUT_SKINS[dir];
-    const lay = layoutRuns(parts, 200, measCtx); // content measure (max doc width ~200)
-    const tw = lay.w + 2 * TIP_GAP, th = lay.h + 2 * TIP_GAP;
-    const W = Math.max(bl + br + tw, 76), H = Math.max(bb + bt + th, 60);
-    const gx = tx - gortFlexMap(thz, W, rx), gy = ty - gortFlexMap(tvz, H, ry);   // arrow tip at target
-    if (gx < 2 || gy < 2 || gx + W > 638 || gy + H > 478) continue;
-    const img = calloutImages[dir];
-    if (!img.complete || !img.naturalWidth) continue;
-    const balloon = new Balloon(dir, gx, gy, W, H, parts, sticky, measCtx);
-    tooltipLayer().add(balloon);
-    uiRoot.invalidate();
-    return balloon;
-  }
-  return null;
-}
 /** Show the plain name tooltip for a roll-call thumb: box centered over the
  *  thumb horizontally (clamped onscreen), its bottom edge just above the
  *  thumb's top. */
@@ -230,13 +147,13 @@ class TipBox extends Element {
       const size = 12;
       // top-based line origin -> alphabetic baseline for drawRunText
       const base = TIPBOX_PADT + line.y + Math.round(size * 1.06);
-      drawRunText(ctx, r.text, TIPBOX_PADL + r.x, base, TIPBOX_FONT(), r.color, size, r.bold);
+      drawRunText(ctx, r.text, TIPBOX_PADL + r.x, base, TIPBOX_FONT(), r.color, size, r.bold, 1);
     }
     if (this.lay.moreHelp) { // gem bitmap + hot "More help" line (the original's \x01 object + grouped text)
       const gy = TIPBOX_PADT + this.lay.h + 2;
       const gem = (window as any).__tipGem as HTMLImageElement;
       if (gem?.naturalWidth) ctx.drawImage(gem, TIPBOX_PADL - 14, gy + 1);
-      drawRunText(ctx, ' More help', TIPBOX_PADL + 4, gy + 12, TIPBOX_FONT(), '#000', 12, 1);
+      drawRunText(ctx, ' More help', TIPBOX_PADL + 4, gy + 12, TIPBOX_FONT(), '#000', 12, 1, 1);
     }
   }
 }
@@ -320,22 +237,10 @@ class TooltipManager {
       this.element = showTipBoxImpl(parts, this.px, this.py); });
   };
 
-  /** Low-level balloon API — see `showCalloutImpl`. */
-  showCallout = showCalloutImpl;
   /** Low-level plain tip box API. */
   showTipBox = showTipBoxImpl;
   /** The element layer balloons attach to. */
   layer = tooltipLayer;
-
-  /** First-boot guide — points at the scenes-cover button on an empty movie. */
-  showGuideTip = () => {
-    if (appState.modeSync) return; // theatre/embed — there's no scene button to point at
-    const b = { x: 18, y: 1, w: 62, h: 40 }; // 1back insert button rect (logical)
-    calloutImagesReady.then(() => { if (this.element || appState.moviePlayer?.movie.scenes.length) return;
-      this.element = this.showCallout(b, [['Pick a Scene\n', 't'], ['To see the scenes you can choose from']], true);
-      if (this.element) this.source = b;
-      setTimeout(() => { if (this.element?.sticky) this.dismiss(); }, 15000); });
-  };
 
   /** True when a DOM pointer event lands inside the live balloon — keeps a
    *  click/move inside it from dismissing it. */
@@ -353,7 +258,6 @@ class TooltipManager {
     // Dwell tracking: the UI canvas computes the hit element; a tip id on it
     // (or an ancestor) schedules the balloon.
     document.addEventListener('pointermove', (e) => {
-      if (this.element?.sticky) return; // guide stays until a click dismisses it
       let el = null;
       if (e.target === uiRoot.canvas) {
         const r = uiRoot.canvas.getBoundingClientRect();

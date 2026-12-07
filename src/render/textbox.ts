@@ -463,14 +463,15 @@ function erodeAlpha(d, w, h) {
 /** Rasterize a text run into a cached bilevel bitmap — returns
  *  {bmp, ax, ay}; blit at (x - ax, y - ay) to land the middle-baseline
  *  point at (x, y). */
-function runBitmap(text, font, color, dyp, synbold) {
-  const key = font + '|' + color + '|' + text + (synbold ? '|b' : '');
+function runBitmap(text, font, color, dyp, synbold, plain?) {
+  const key = font + '|' + color + '|' + text + (synbold ? '|b' : '') + (plain ? '|p' : '');
   let e = runCache.get(key);
   if (e) return e;
   if (runCache.size >= K_RUN_CACHE_MAX) runCache.clear();
   const mc = scratchCtx();
-  const sfont = K_TEXT_SCALE > 1 ? scaleFont(font, K_TEXT_SCALE) : font;
-  const sdyp = dyp * K_TEXT_SCALE;
+  const k = plain ? 1 : K_TEXT_SCALE; // plain: UI chrome skips supersample + erosion — only movie text thins
+  const sfont = k > 1 ? scaleFont(font, k) : font;
+  const sdyp = dyp * k;
   mc.font = sfont;
   const mm = mc.measureText(text);
   const asc = mm.fontBoundingBoxAscent || sdyp * 0.8;
@@ -484,20 +485,23 @@ function runBitmap(text, font, color, dyp, synbold) {
   bctx.font = sfont; bctx.textBaseline = 'alphabetic'; bctx.textAlign = 'left';
   bctx.fillStyle = color;
   bctx.fillText(text, padX, padY + asc);
-  if (synbold) bctx.fillText(text, padX + K_TEXT_SCALE, padY + asc); // GDI-synthesized bold — regular advances, stems thickened 1px
-  const img = bctx.getImageData(0, 0, bw, bh);
-  const d = img.data;
-  for (let i = 3; i < d.length; i += 4) d[i] = ALPHA_MAP[d[i]];
-  erodeAlpha(d, bw, bh);
-  bctx.putImageData(img, 0, 0);
-  e = { bmp, ax: padX / K_TEXT_SCALE, ay: (padY + asc) / K_TEXT_SCALE, inv: K_TEXT_SCALE };
+  if (synbold) bctx.fillText(text, padX + k, padY + asc); // GDI-synthesized bold — regular advances, stems thickened 1px
+  if (!plain) {
+    const img = bctx.getImageData(0, 0, bw, bh);
+    const d = img.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = ALPHA_MAP[d[i]];
+    erodeAlpha(d, bw, bh);
+    bctx.putImageData(img, 0, 0);
+  }
+  e = { bmp, ax: padX / k, ay: (padY + asc) / k, inv: k };
   runCache.set(key, e);
   return e;
 }
 
-/** Draw one text run as a bilevel bitmap blit; y is the alphabetic baseline. */
-export function drawRunText(ctx, text, x, y, font, color, dyp, synbold?) {
-  const cr = runBitmap(text, font, color, dyp, synbold);
+/** Draw one text run as a bitmap blit; y is the alphabetic baseline. `plain`
+ *  skips the movie-text supersample/erosion (for UI chrome like tooltips). */
+export function drawRunText(ctx, text, x, y, font, color, dyp, synbold?, plain?) {
+  const cr = runBitmap(text, font, color, dyp, synbold, plain);
   const k = cr.inv || 1;
   ctx.drawImage(cr.bmp, x - cr.ax, y - cr.ay, cr.bmp.width / k, cr.bmp.height / k);
 }

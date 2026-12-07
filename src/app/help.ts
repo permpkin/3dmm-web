@@ -117,7 +117,7 @@ export function drawHelpTopic(ctx, lay, ox, oy) {
   for (const l of lay.lines) for (const r of l.runs) {
     const base = oy + l.y + Math.round(SIZE * 1.06);
     if (r.img) { if (r.img.naturalWidth) ctx.drawImage(r.img, ox + r.x, oy + l.y + Math.round((l.h - r.h) / 2)); continue; }
-    drawRunText(ctx, r.text, ox + r.x, base, FONT(SIZE, r.font & 4), r.clr === 10 ? PURPLE : BLACK, SIZE, r.font & 1);
+    drawRunText(ctx, r.text, ox + r.x, base, FONT(SIZE, r.font & 4), r.clr === 10 ? PURPLE : BLACK, SIZE, r.font & 1, 1);
   }
 }
 

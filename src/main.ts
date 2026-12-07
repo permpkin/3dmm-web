@@ -14,7 +14,7 @@ import { uiRoot } from './app/ui/root.ts';
 import { studioHost } from './app/ui/studio.ts';
 import { injectAppStyles } from './app/ui/styles.ts';
 import { textureCache } from './app/ui/textureCache.ts';
-import { tooltips } from './app/ui/tooltips.ts';
+import './app/ui/tooltips.ts'; // side-effect: module init installs the dwell/long-press tooltip listeners
 import { cursorManager } from './app/ui/cursorManager.ts';
 // 3DMM Web — boot orchestrator. The app lives in src/app/ (state, resources,
 // editHistory, bootstrap, expansion packs, thumbnails, movieDocument,
@@ -168,7 +168,7 @@ telemetry.track('mode_enter', { mode: bootMode || 'studio' });
 if (bootMode === 'theatre' || bootMode === 'embed') { // cinema/embed views instead of the editor (works for the autosaved doc too, so the studio's theatre link can open it)
   (bootMode === 'theatre' ? TheatreView.enter : EmbedView.enter)();
   if (bootMode === 'theatre' && appState.moviePlayer.movie.scenes.length) setTimeout(() => playbackLoop.setPlaying(true), 500); // theatre rolls on its own; embeds start paused on the first frame
-} else if (!appState.moviePlayer.movie.scenes.length) setTimeout(tooltips.showGuideTip, 450); // first-boot: point at Add Scene once the splash fades
+}
 soundSources.loadUserSounds();
 if (appState.moviePlayer && queryParams.get('scene')) { appState.moviePlayer.loadScene(+queryParams.get('scene')); playbackLoop.drawFrame(); }
 if (appState.moviePlayer?.scene && queryParams.get('frame')) { appState.moviePlayer.gotoFrame(appState.moviePlayer.scene.nfrmFirst + (+queryParams.get('frame')) - 1); playbackLoop.drawFrame(); }

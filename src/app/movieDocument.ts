@@ -3,7 +3,6 @@ import { soundSources } from './soundSources.ts';
 import { appState } from './appState.ts';
 import { thumbnails } from './thumbnails.ts';
 import { RecorderEasel } from './ui/easels.ts';
-import { tooltips } from './ui/tooltips.ts';
 import { uiRoot } from './ui/root.ts';
 import { modalSlot } from './ui/modal.ts';
 import { cursorManager, CURSORS } from './ui/cursorManager.ts';
@@ -126,7 +125,7 @@ class MovieDocument {
       insertTextbox: textboxEdits.insertTextbox, pickTextbox: textboxEdits.pickTextbox, selectedTextbox: textboxEdits.selectedTextbox, get selectedTextboxId() { return appState.selectedTextboxId; }, get focusedTextboxId() { return appState.focusedTextboxId; }, get textboxSelection() { return appState.textboxSelection; }, get textboxAttachment() { return appState.textboxAttachment; },
       get pendingPlacement() { return appState.pendingPlacement; }, get selectedChildId() { return appState.selectedChildId; }, spletterThumbs: thumbnails.spletterThumbs, player: () => appState.moviePlayer, browserTemplates: thumbnails.browserTemplates, contentLibrary: appState.contentLibrary, socialPalette: appState.socialPalette,
       documentDatabase: this.documentDatabase, flushDocument: this.flushDocument, get documentDirty() { return movieDocument.documentDirty; }, set documentDirty(v) { movieDocument.documentDirty = v; }, expansionPacks,
-      get movieBytes() { return movieDocument.movieBytes; }, showCallout: tooltips.showCallout, uiRoot, modalSlot };
+      get movieBytes() { return movieDocument.movieBytes; }, uiRoot, modalSlot };
     appState.moviePlayer.onSound = (ev) => appState.soundQueue.play(ev);
     appState.moviePlayer.onSoundStop = () => appState.soundQueue.stopLoops();
     appState.moviePlayer.isSoundPlaying = () => appState.soundQueue.playing(); // sound-wait events poll the queue
@@ -161,10 +160,9 @@ class MovieDocument {
     userSnd: (key) => soundSources.userSounds.find((u) => u.key === key) || null,
   });
 
-  /** New document — a sceneless movie; the guide tip follows on boot or New. */
+  /** New document — a sceneless movie. */
   newMovie = () => {
     this.openMovie(serializeMovie({ name: localizer.translate('doc.untitled'), scenes: [] }), localizer.translate('doc.untitled') + '.3mm', true, 'new'); // idsEngineDefaultTitle
-    setTimeout(tooltips.showGuideTip, 450); // a sceneless doc gets the guide tip
   };
 
   /** Persist {scene, frame} so a reload lands where the user was. */
