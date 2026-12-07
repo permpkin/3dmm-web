@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.4 — 2026-12-07
+
+Tooltip fixes and cleanup:
+
+- Removed the old red-arrow callout balloons entirely — only the
+  regular hover tooltips remain
+- Tooltip and hot-help text no longer renders with the heavy
+  movie-text effect, which mangled small UI text
+- Fixed the stray empty line between a tooltip's title and body
+- Fixed tooltips sometimes never appearing at all
+
 ## 0.8.3 — 2026-12-07
 
 Crash fix and quieter error reporting:
