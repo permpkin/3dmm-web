@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.6 — 2026-12-10
+
+A playback freeze fix:
+
+- Movies that pause to wait for a sound no longer freeze forever
+  when a *looping* sound is still playing — the wait now only
+  listens for one-shot sounds to finish. This is what made
+  VOLCANO stick on frame 104 (a looping rumble had started at
+  frame 77); it now plays straight through
+- The same fix applies to video export, which could previously
+  hang on the same kind of movie
+
 ## 0.8.5 — 2026-12-07
 
 One sceneless-mode fix:
