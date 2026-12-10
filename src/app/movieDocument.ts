@@ -128,7 +128,7 @@ class MovieDocument {
       get movieBytes() { return movieDocument.movieBytes; }, uiRoot, modalSlot };
     appState.moviePlayer.onSound = (ev) => appState.soundQueue.play(ev);
     appState.moviePlayer.onSoundStop = () => appState.soundQueue.stopLoops();
-    appState.moviePlayer.isSoundPlaying = () => appState.soundQueue.playing(); // sound-wait events poll the queue
+    appState.moviePlayer.isSoundPlaying = () => appState.soundQueue.playingOneshot(); // sound-wait events poll one-shot output — a looping source never "finishes", so it can't hold a pause
     appState.soundQueue.userSnd = async (key) => { // resolve 'usr' tags (imported/recorded sounds)
       const u = soundSources.userSounds.find((x) => x.key === key);
       if (u && !u.buf && u.bytes && !u.midi) u.buf = await soundSources.wavToBuffer(u.bytes);

@@ -89,12 +89,13 @@ class AudioTimeline {
       }
     }
   }
-  /** True while any channel has output beyond t — backs UntilSnd holds. */
+  /** True while any channel has non-looping output beyond t — backs UntilSnd
+   *  holds; loops carry end=Infinity and can never gate a wait-for-sound. */
   playingAt(t) {
     for (const ch of this.channels.values()) {
       this._advance(ch, t);
-      if (ch.cur && ch.cur.end > t) return true;
-      if (ch.queue.length) return true;
+      if (ch.cur && !ch.cur.loop && ch.cur.end > t) return true;
+      if (ch.queue.some((q) => !q.loop)) return true;
     }
     return false;
   }
@@ -250,7 +251,7 @@ export const exportMovie = async ({ player, sceneRenderer, soundQueue, contentLi
     // pass-2 sound wiring must reproduce the scan's UntilSnd holds exactly —
     // answer from the already-computed placements instead of the live queue
     const placements = timeline.placements;
-    const virtPlaying = () => { const t = framesDone / FPS; return placements.some((pl) => pl.start <= t && pl.end > t); };
+    const virtPlaying = () => { const t = framesDone / FPS; return placements.some((pl) => !pl.loop && pl.start <= t && pl.end > t); };
     const oldSound2 = player.onSound, oldStop2 = player.onSoundStop, oldPlaying2 = player.isSoundPlaying;
     player.onSound = null; player.onSoundStop = null; player.isSoundPlaying = virtPlaying;
     const realNow = performance.now.bind(performance);

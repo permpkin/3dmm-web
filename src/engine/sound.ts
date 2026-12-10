@@ -340,6 +340,15 @@ export class SoundQueue {
     return false;
   }
 
+  /** True while any movie channel has non-looping output live or queued —
+   *  the UntilSnd pause-wait condition: a loop never "finishes", so it
+   *  cannot gate a wait-for-sound hold (it would freeze playback forever). */
+  playingOneshot() {
+    for (const [k, ch] of this.channels)
+      if (k !== 'preview' && k !== 'ui' && ((ch.current && !ch.current.loop) || ch.queue.some((q) => !q.loop))) return true;
+    return false;
+  }
+
   /** Play one sound event. ev: {scope:'scene'|'actor', arid, data} */
   async play(ev) {
     if (this.muted) return;
