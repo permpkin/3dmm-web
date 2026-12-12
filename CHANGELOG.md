@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.7 — 2026-12-12
+
+Fixes and backend housekeeping:
+
+- Fixed a crash in the route-recording tool when pressing it a
+  second time mid-session — the recording timer could be orphaned
+  and keep ticking against a finished session
+- Share uploads now send the bot-check header correctly (the
+  Turnstile token was being stripped by CORS preflight, which
+  could reject legitimate uploads)
+
+Behind the scenes: the daily share-link cleanup cron is retired —
+expiry is now handled by the storage bucket's own lifecycle rule.
+
 ## 0.8.6 — 2026-12-10
 
 A playback freeze fix:
