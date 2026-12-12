@@ -13,7 +13,7 @@
 //                           cors and gets the movie bytes). Origin and
 //                           Sec-Fetch-Mode are cheap filters, not access
 //                           control — possession of the link grants access.
-//   scheduled (daily cron)  delete R2 objects older than 7 days
+//   (retention)             R2 lifecycle rule 'expire-movies-7d' deletes objects after 7 days
 //
 // Retention is 7 days by design — links are for sharing, not hosting.
 // Uploads are rate-limited per client IP (CF-Connecting-IP) through the
@@ -58,7 +58,6 @@ const recordOutcome = (env: Env, outcome: string, bytes: number) => {
 };
 
 const MAX_BYTES = 5 * 1024 * 1024; // movies + bundled addons stay small — 5MB cap keeps abuse bounded
-const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const KEY_RE = /^(\d{4})-([a-z0-9]{4,16})$/; // MMYY-random
 const SHARE_PATH_RE = /^\/(\d{4}-[a-z0-9]{4,16})\/?$/;
 
@@ -75,7 +74,7 @@ const corsFor = (request?: Request) => {
     ...(appOrigin(o) ? {
       'access-control-allow-origin': o!,
       'access-control-allow-methods': 'GET, POST, OPTIONS',
-      'access-control-allow-headers': 'content-type, x-movie-name',
+      'access-control-allow-headers': 'content-type, x-movie-name, cf-turnstile-response',
     } : {}),
     'vary': 'origin',
   };
@@ -89,7 +88,7 @@ const mmyy = (d = new Date()) =>
   `${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCFullYear() % 100).padStart(2, '0')}`;
 
 /** A link's MMYY is only plausibly alive for up to ~8 days after upload
- *  (7-day retention + a day of cron lag) — an end-of-month upload's prefix
+ *  (7-day retention + a day of lifecycle lag) — an end-of-month upload's prefix
  *  spans at most two calendar months. Anything older or in the future is
  *  dead on arrival — reject before touching the DO or R2. */
 const plausible = (mm: string) => {
@@ -253,18 +252,6 @@ export default {
       return env.ASSETS.fetch(request); // the SPA detects the /MMYY-id path and fetches it for the movie
     }
     return env.ASSETS.fetch(request);
-  },
-
-  /** Daily cleanup — delete every upload past the 7-day retention window. */
-  async scheduled(_event: ScheduledEvent, env: Env): Promise<void> {
-    const cutoff = Date.now() - RETENTION_MS;
-    let cursor: string | undefined;
-    do {
-      const list = await env.MOVIES.list({ limit: 1000, cursor });
-      const dead = list.objects.filter((o) => o.uploaded.getTime() < cutoff).map((o) => o.key);
-      if (dead.length) await env.MOVIES.delete(dead);
-      cursor = list.truncated ? list.cursor : undefined;
-    } while (cursor);
   },
 };
 

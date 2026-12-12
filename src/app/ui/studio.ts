@@ -323,6 +323,7 @@ export class StudioView extends View {
       uiSounds.play((e.metaKey || e.ctrlKey) ? 'move1' : e.shiftKey ? 'moveall' : 'move'); // cmd wins over shift, matching the original's grfcust order
     const wp = { x: a.xyz.x + a.dxyzRte.x, y: a.xyz.y + a.dxyzRte.y, z: a.xyz.z + a.dxyzRte.z };
     if (appState.editorTools.tool === 'record') { // route-recording tool: mousedown begins a record session
+      if (recording) return; // a second press mid-session must not orphan the running tick interval
       playbackLoop.setPlaying(false); // recording drives the clock itself
       recording = { actor: a, worldPoint: wp, current: { ...wp }, lastX: rawEvent.x, lastY: rawEvent.y, moveKeyTime: performance.now(), startOffset: { ...a.dxyzRte },
         started: false, ticks: 0, lastEventTick: 0, rawDelta: { x: 0, y: 0, z: 0 }, frozen: e.shiftKey, // shift records a frozen (unanimated) route
@@ -347,7 +348,9 @@ export class StudioView extends View {
       };
       recording.begin = begin; recording.evt = evt;
       cursorManager.hidePointer(); cursorManager.lockPointer({ x: 48, y: 100, w: 544, h: 306 });
-      recording.timer = setInterval(() => { // one recording tick per frame
+      const rec = recording;
+      rec.timer = setInterval(() => { // one recording tick per frame
+        if (recording !== rec) { clearInterval(rec.timer); return; } // session ended — never tick a stale interval
         recording.ticks++;
         if (!recording.started) { // arming lives in the tick — a dead-still hold fires no pointer-move events
           const dl0 = { x: recording.current.x - recording.worldPoint.x, y: recording.current.y - recording.worldPoint.y, z: recording.current.z - recording.worldPoint.z };

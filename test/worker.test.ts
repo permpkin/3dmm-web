@@ -129,6 +129,15 @@ describe('share worker uploads', () => {
 });
 
 describe('share worker routing', () => {
+  it('allows the turnstile header in the upload CORS preflight', async () => {
+    const h = makeHarness();
+    const res = await worker.fetch(new Request('https://api.3dmm.app/upload', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://3dmm.app', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-movie-name,cf-turnstile-response' },
+    }), h.env, h.ctx);
+    expect(res.headers.get('access-control-allow-headers')?.split(/,\s*/)).toContain('cf-turnstile-response');
+  });
+
   it('returns the API host 404 for a navigation to a non-API path', async () => {
     const h = makeHarness();
     const res = await worker.fetch(new Request('https://api.3dmm.app/.env', {
