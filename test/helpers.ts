@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { ChunkyFile } from '../src/format/chunky.ts';
 import { Library, CONTENT_FILES } from '../src/engine/library.ts';
 import { assetUrl } from '../src/app/resources.ts';
+import { fetchBytesWithRetry } from '../src/engine/library.ts';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,7 +18,7 @@ const CACHE = path.join(ROOT, '.test-cache');
 export const remoteFile = async (rel) => {
   const fp = path.join(CACHE, rel.replace(/\//g, '_'));
   try { return new Uint8Array(fs.readFileSync(fp)); } catch { /* miss -> fetch */ }
-  const buf = new Uint8Array(await (await fetch(assetUrl(rel))).arrayBuffer());
+  const buf = await fetchBytesWithRetry(assetUrl(rel));
   fs.mkdirSync(CACHE, { recursive: true });
   fs.writeFileSync(fp, buf);
   return buf;
