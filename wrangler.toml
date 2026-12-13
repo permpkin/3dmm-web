@@ -66,3 +66,10 @@ new_sqlite_classes = ["ShareCache"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["RateLimiter"]
+
+# Explicitly clear cron triggers. Omitting [triggers] leaves the previously
+# deployed schedule in place, so the retired 15 4 * * * sweep kept firing
+# against a worker with no scheduled() handler. An empty list removes it on
+# the next `wrangler deploy`.
+[triggers]
+crons = []
