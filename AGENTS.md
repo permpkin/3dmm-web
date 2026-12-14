@@ -12,7 +12,7 @@ logical pixels, never percentages.
   packs served from `/expansions`; `/upload` proxies to the local worker).
   `npm run dev:vite` is vite alone — no upload API.
 - `npm test` — Vitest (`test/*.test.ts`, node env)
-- `npx vite build` — production build (emits `index.html` + `receiver.html`)
+- `npx vite build` — production build (emits `index.html`)
 - `npx tsc --noEmit` — TypeScript typecheck, **clean** (all source is `.ts`,
   `allowImportingTsExtensions`; `strict:false`/`noImplicitAny:false` is the
   deliberate migration posture — don't weaken further).
@@ -27,6 +27,11 @@ fully disabled):
 - `SENTRY_ORG` / `SENTRY_PROJECT` — upload target, read by the plugin
 - `VITE_SHARE_API` — cloud-share upload endpoint (default same-origin `/upload`, prod `https://api.3dmm.app`)
 - `VITE_SHARE_BASE` — displayed share-link host (default `https://watch.3dmm.app`)
+- `VITE_TURNSTILE_SITE_KEY` — Turnstile sitekey for the share-upload bot check
+  (public, baked into the bundle; unset = no widget, share sends no token)
+- `TURNSTILE_SECRET` — worker-side secret; when set, `/upload` requires a
+  `cf-turnstile-response` token verified via siteverify (fail-closed on
+  verify errors; unset = bot check off)
 
 `app/telemetry.ts` is the single fan-out point — `track(action, data)`
 emits a Sentry breadcrumb (use snake_case names), `error()`
@@ -38,7 +43,6 @@ secrets/variables; Cloudflare builds from env vars.
 
 ```
 src/main.ts            boot orchestrator (only import graph + URL params)
-src/receiver.ts        Chromecast CAF receiver entry (receiver.html)
 src/app/
   appState.ts          `appState` singleton facade over zustand stores (useAppState/useUiState/useEditState)
   resources.ts         baseUrl/packTextures/textureUrl/cursorUrl/elementById/sleep + toastHost
@@ -46,7 +50,11 @@ src/app/
                        microsoft/Microsoft-3D-Movie-Maker repo (raw.githubusercontent,
                        pinned commit); all other paths stay local under baseUrl
   editHistory.ts  bootstrap.ts  expansionPacks.ts  thumbnails.ts  movieDocument.ts
-  playbackLoop.ts  renderOptions.ts  soundSources.ts  stream.ts  localization.ts
+  playbackLoop.ts  renderOptions.ts  soundSources.ts  localization.ts  sentry.ts
+  turnstile.ts         Turnstile widget wrapper (share-upload bot check)
+  videoExport.ts       offline WebCodecs video render + AudioTimeline (sound-queue mirror)
+  help.ts              hot-help window (`hotHelp`) + helpTopics.json
+  replayMirror.ts      CAF-free replay state mirror
   edit/                movieEdits.ts / soundEdits.ts / textboxEdits.ts (singleton classes)
   ui/                  canvas UI — the ONLY UI layer (ui-dom/ is gone)
     root.ts            UiRoot (`uiRoot`): 640x480 canvas, view stack, pointer dispatch, toast, tips layer
@@ -58,11 +66,13 @@ src/app/
     easel.ts/easels.ts EaselView shell + easels, each with a static `.show()`:
                        SorterEasel RecorderEasel ListenerEasel WordsDialog
                        SpletterEasel ActionBrowser CostumeEasel (GL previews via CanvasEl)
-    talentBook.ts  tooltips.ts  bootView.ts  theatre.ts  receiverView.ts  optionsDialog.ts
+    shareEasel.ts      ShareEasel — cloud upload + embed snippet + video export section
+    optionsEasel.ts    OptionsEasel settings + ChangelogEasel + DepsDialog
+    talentBook.ts  tooltips.ts  bootView.ts  theatre.ts  cursorManager.ts  uiSounds.ts
     textureCache.ts    `textureCache` singleton (image cache + decode prewarm)
     styles.ts          injectAppStyles() — all app CSS lives here (no style.css)
 worker/              Cloudflare worker — SPA on 3dmm.app + watch.3dmm.app,
-                       share uploads → R2 (7-day links on watch.3dmm.app, API on api.3dmm.app), ShareCache DO, R2 lifecycle expiry
+                       share uploads → R2 (7-day links on watch.3dmm.app, API on api.3dmm.app), RateLimiter DO, R2 lifecycle expiry
 src/engine/            chunky-file parse, library, player, sound (spessasynth MIDI)
 src/format/            .3mm/.3cn/.chk parsing + writing
 src/render/            three.js renderer (renders into #view)
@@ -72,8 +82,8 @@ src/render/            three.js renderer (renders into #view)
 
 - **One canvas.** `#ui` (640×480) is the only interactive surface; `#view` is
   the WebGL canvas, blitted by `MovieScreen` (needs `preserveDrawingBuffer`).
-  No absolutely-positioned DOM UI except: `#boot` splash, `optModal` settings
-  dialog, and `#rotMsg` rotate prompt. Text entry uses the canvas `TextField`
+  No absolutely-positioned DOM UI except the `#boot` splash and `#rotMsg`
+  rotate prompt — settings is the canvas `OptionsEasel`. Text entry uses the canvas `TextField`
   element (widgets.ts — caret/selection/editing modelled on the textbox
   editor); file pickers are the only remaining `<input>`s.
 - **View stack.** `uiRoot.push(view, 'none'|'fade')`, `uiRoot.pop()`,
@@ -85,8 +95,8 @@ src/render/            three.js renderer (renders into #view)
   Stateful services are singleton classes (`appState`, `movieDocument`,
   `soundSources`, `thumbnails`, `editHistory`, `movieEdits`, `textboxEdits`,
   `soundEdits`, `studioHost`, `modalSlot`, `tooltips`, `talentBook`,
-  `optionsDialog`, `toastHost`, `textureCache`, `bootSequence`, `bootView`,
-  `playbackLoop`, `streamer`, `expansionPacks`, `renderOptionsPanel`).
+  `toastHost`, `textureCache`, `bootSequence`, `bootView`, `uiSounds`,
+  `hotHelp`, `playbackLoop`, `expansionPacks`, `cursorManager`).
   Modals open via `modalSlot.open(view)` or `SomeEasel.show()`. Free functions
   are factories, boot wiring, or pure utilities only.
 - **Modal slot.** `modalSlot` in `modal.ts` (leaf module — never import app/ui
@@ -111,7 +121,7 @@ src/render/            three.js renderer (renders into #view)
 `?3mm=<url>` remote movie (.3mm, zip bundle, or v3dmm `.vmm` — embedded expansion zips import as session addons before the appended CHN2 movie parses) · `?mode=theatre|embed` · `?scene= ?frame= ?play`
 · `?packs=a,b` expansion pack paths · `?vxp=a,b` .vxp expansion URLs (`{a,b}` brace alternates expand; zip —
 fetched once, cached in IDB `mmsvxp`, unzipped into the same routing) · `?lang=` dictionary · `?opts=a,b`
-render flags · `?menu` open settings · `?castid=` CAF receiver app id.
+render flags · `?menu` open settings.
 
 Addons (`expansionPacks`): every applied pack/vxp is a record `{type, spec,
 name, enabled, source:'url'|'stored', items, contrib}` in
@@ -129,8 +139,6 @@ gated on it returning [].
   call it (see `modalSlot.close`).
 - Tuple destructuring widens — annotate `[El, number, string][]` loops.
 - `new Promise(r => r())` needs a `Promise<void>` type arg for tsc.
-- Casting requires a URL-loadable movie (`movieDocument.lastMovieUrl`) and a
-  registered CAF app id; `receiver.html` also runs standalone via `?3mm=`.
 - Test hooks for automation live on `window.__mms` (movieDocument.ts).
 - iOS: the long-press magnifier is only suppressed by `preventDefault` on the
   canvas `touchstart` (root.ts `_bindInput`) — `pointerdown` preventDefault

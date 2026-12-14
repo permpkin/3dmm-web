@@ -26,8 +26,15 @@ JavaScript port of the original 1995 engine behavior.
 - **Movie saving** — serializes edited movies back to a valid CHN2 `.3mm`
   file that the original game can open. With enabled addons, saving bundles
   the `.3mm` plus the addon files into a single portable `.zip`.
+- **Cloud sharing** — the share easel uploads a movie and hands back a
+  `watch.3dmm.app` link (plus an iframe embed snippet) that plays it
+  standalone. Links expire after 7 days — they're for sharing, not hosting.
+- **Video export** — the same easel renders the movie offline to a `.webm`
+  video (WebCodecs encode + muxed audio) with a progress dialog.
 - **Talent book** — the studio's per-actor bio pages, filled with the real
   portfolio text (Background + Dream Roles) from the shipped game.
+- **Hot help** — the original's in-context help: tooltips on hover, and a
+  "More help" gem inside tips that opens the relevant help topic.
 - **Modern rendering techniques** — an optional
   [settings menu](#render-settings) layers smooth shading, filtered textures,
   dynamic shadows, high-res rendering and antialiasing on top of the retro
@@ -126,20 +133,6 @@ movie param means your working doc is what plays:
 In theatre and embed modes, `Space` toggles play/pause. `?play` starts
 playback immediately in the editor (screen modes already autoplay).
 
-### Casting
-
-In theatre mode the **cast** link (top left, next to settings) hands the
-movie off to a Chromecast: the TV plays it while this window stays as the
-remote — the editor/theatre chrome never leaves your screen. Two caveats:
-
-- The movie must be **URL-loadable** — casting works with `?3mm=` movies,
-  not locally edited/autosaved docs (there's nothing for the TV to fetch).
-- It needs a registered CAF receiver application id. Register one at
-  [cast.google.com/publish](https://cast.google.com/publish), then pass it
-  via `?castid=` (or `localStorage.castAppId`). The receiver is
-  `receiver.html` in this repo — publish your deployment's URL in the
-  console. `receiver.html?3mm=...` also runs standalone for testing.
-
 ### Recipes
 
 | Link | Opens |
@@ -214,7 +207,6 @@ references.
 | `vxp` | Comma-separated `.vxp` URLs — v3dmm expansion archives (renamed zips of `.3cn`/`.3th`/`.cfg`). Each is fetched once, cached in IndexedDB (`mmsvxp`), unzipped, and merged like an asset pack — actors/props/sounds/backgrounds appear in the browsers (e.g. `?vxp=https://example.com/mod.vxp`). `{a,b,c}` alternates expand too: `?vxp=https://example.com/{mod1,mod2}.vxp` loads both files from one base URL. |
 | `sf` | Sound bank URL for MIDI music (`.sf2`/`.sf3`/`.dls`) — overrides [auto-detection](#midi-sound). |
 | `lang` | UI language code (e.g. `?lang=fr`, or `auto` for the browser language) — loads `lang/<code>.json` over the bundled English strings; missing keys fall back to English. Drop additional `<code>.json` files into `public/lang/` to add a language (see `lang/en.json` for the key format). |
-| `castid` | Chromecast CAF receiver application id — overrides the built-in default for the **cast** link in theatre mode (see [casting](#casting)). |
 
 ## Render settings
 
@@ -244,7 +236,8 @@ dropdown values can't — they're not boolean flags).
 
 | Command            | Description                                    |
 | ------------------ | ---------------------------------------------- |
-| `npm run dev`      | Vite dev server                                |
+| `npm run dev`      | Vite + `wrangler dev` together (upload API live) |
+| `npm run dev:vite` | Vite alone — no `/upload` endpoint             |
 | `npm test`         | Vitest unit + integration tests (`test/`)      |
 | `npm run typecheck`| `tsc --noEmit`                                 |
 | `npm run build`    | Production build to `dist/`                    |
@@ -269,14 +262,24 @@ refresh (Cmd/Ctrl+Shift+R or Shift+F5) wipes the cache first.
 
 ## Deployment
 
-The site is a static SPA. `vite.config.js` uses a relative `base`, so the
-built `dist/` works under any mount point.
+`vite.config.js` uses a relative `base`, so the built `dist/` works under
+any mount point — but the hosted site is more than static assets.
 
-The hosted build at [3dmm.app](https://3dmm.app) is deployed on Cloudflare
-as static assets — `wrangler.toml` maps `dist/` (produced by
-`npm run build`) with no worker script and SPA fallback. Deploy a checkout
-with `npx wrangler deploy`, or connect the repo in the Cloudflare dashboard
-with `npm run build` as the build command and `dist` as the output dir.
+[3dmm.app](https://3dmm.app) deploys on Cloudflare Workers (`wrangler.toml`
+→ `worker/index.ts`, assets from `npm run build` → `dist/`). The worker
+serves the SPA on `3dmm.app` and `watch.3dmm.app` and backs cloud sharing:
+
+- `POST api.3dmm.app/upload` stores the movie in R2 under a `MMYY-<id>`
+  key, verified by Turnstile when `TURNSTILE_SECRET` is set, rate-limited
+  per IP (5/day, one upload in flight, one live file per IP — `RateLimiter`
+  DO), and `watch.3dmm.app/<key>` serves the app against it (existence
+  checks memoized ~60s via the Cache API).
+- Objects expire after 7 days via the bucket's R2 lifecycle rule
+  `expire-movies-7d` (configured in Cloudflare, not the repo).
+
+Deploy a checkout with `npx wrangler deploy`, or connect the repo in the
+Cloudflare dashboard with `npm run build` as the build command and `dist`
+as the output dir. A plain static deploy also works — sharing just won't.
 
 Tests run on every PR and push via `.github/workflows/ci.yml`.
 
@@ -291,6 +294,10 @@ tests identically with all telemetry compiled to no-ops.
 | `VITE_SENTRY_DSN` | `src/app/sentry.ts` | Runtime error reporting (baked into the bundle — client DSNs are public by design). Sentry → Settings → Projects → *project* → Client Keys. |
 | `SENTRY_AUTH_TOKEN` | `vite.config.ts` | Enables sourcemap upload on build (skipped silently without it). Sentry → Settings → Auth Tokens. **Keep secret.** |
 | `SENTRY_ORG` / `SENTRY_PROJECT` | `vite.config.ts` | Upload target for the token above. |
+| `VITE_SHARE_API` | `src/app/ui/shareEasel.ts` | Upload endpoint for cloud sharing (default `/upload` same-origin; prod `https://api.3dmm.app`). |
+| `VITE_SHARE_BASE` | `src/app/ui/shareEasel.ts` | Host shown in generated share links (default `https://watch.3dmm.app`). |
+| `VITE_TURNSTILE_SITE_KEY` | `src/app/turnstile.ts` | Turnstile sitekey for the upload bot check (public; unset = no widget). |
+| `TURNSTILE_SECRET` | `worker/index.ts` | Worker secret enabling server-side verification of upload tokens (fail-closed; unset = check off). **Keep secret.** |
 
 Local dev: copy `.env.example` → `.env` (gitignored) — the build-time
 `SENTRY_*` vars go in `.env.sentry-build-plugin` instead (also gitignored;
@@ -311,11 +318,14 @@ src/format/    pure-JS Kauai format ports (chunky, movie, content, kcdc, wav, mi
 src/engine/    scene/actor playback state, content library, sound queue, mat34
 src/render/    three.js renderer + canvas textbox layout
 src/main.ts    app entry: boot orchestrator — everything else lives in app/
-src/receiver.ts Chromecast CAF receiver entry (receiver.html)
 src/app/       state (zustand), res, undo, boot, packs, thumbs, doc, loop,
-               opts, sndsrc, cast, i18n + edit/ (movie/sound/tbox mutations)
+               opts, sndsrc, turnstile, videoExport, help, i18n
+               + edit/ (movie/sound/tbox mutations)
 src/app/ui/    the canvas UI — the only UI layer: UiRoot view stack, Element,
-               widgets, studio chrome, browsers, easels, bio, tips, theatre
+               widgets, studio chrome, browsers, easels, bio, tips, theatre,
+               share + options easels
+worker/        Cloudflare worker — SPA hosting, /upload → R2 sharing,
+               RateLimiter DO + Cache API existence memo
 tools/         node CLI helpers for inspecting .3mm/.3cn files
 test/          vitest suite (unit + headless MoviePlayer integration)
 public/        game data files (content libs, thumbnails, UI art)
