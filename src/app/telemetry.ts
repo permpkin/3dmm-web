@@ -23,7 +23,7 @@ class Telemetry {
    *  so every error event shows the params that were in play. */
   _trackUrlParams = () => {
     if (typeof location === 'undefined') return;
-    const KNOWN = ['3mm', 'mode', 'scene', 'frame', 'play', 'opts', 'renderOptions', 'menu', 'packs', 'vxp', 'lang', 'sf', 'castid'];
+    const KNOWN = ['3mm', 'mode', 'scene', 'frame', 'play', 'opts', 'renderOptions', 'menu', 'packs', 'vxp', 'lang', 'sf'];
     const q = new URLSearchParams(location.search);
     const used = KNOWN.filter((k) => q.has(k)), unknown = [...new Set(q.keys())].filter((k) => !KNOWN.includes(k));
     if (!used.length && !unknown.length) return;

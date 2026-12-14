@@ -90,7 +90,6 @@ const isMalformedFile = (e) => e instanceof RangeError || MALFORMED.test(e?.mess
  *  localStorage mirror. */
 class MovieDocument {
   saveFileHandle = null;   // FileSystemFileHandle for plain save (set by Save As)
-  lastMovieUrl = null;     // URL the open movie came from (for cast hand-off)
   documentDirty = false;
   // share-link state — the last uploaded cloud key plus the doc revision it
   // belongs to; edits bump revision and invalidate the link
@@ -406,7 +405,6 @@ class MovieDocument {
       ok = this.openMovie(buf, name, cacheDoc, 'url');
     }
     if (ok) {
-      this.lastMovieUrl = url;
       const share = new URL(url, location.href).pathname.match(/^\/(\d{4}-[a-z0-9]{4,16})\/?$/i); // cloud shares keep their key — the easel shows it until the doc changes
       if (share) { this.shareKey = share[1]; this.shareRev = this.revision; }
     }

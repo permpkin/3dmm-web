@@ -56,7 +56,7 @@ const orientationPrompt = new OrientationPrompt();
 export class TheatreView extends View {
   /** Swap the stack to the cinema view. */
   static enter = () => uiRoot.replace(new TheatreView(), 'fade');
-  /** Build the backdrop, screen+veil, lens buttons, settings/cast links. */
+  /** Build the backdrop, screen+veil, lens buttons, settings link. */
   constructor() {
     super();
     this.bg = new ImageElement('theatre1', 0, 0, UI_WIDTH, UI_HEIGHT);
