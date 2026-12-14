@@ -31,7 +31,7 @@ export const exportSupport = async () => {
 /** Static simulation of SoundQueue's per-channel queue/preempt/loop semantics
  *  over a virtual timeline. playAt() mirrors play(); stopLoopsAt() mirrors
  *  stopLoops(). Emits absolute-time source placements for the offline mix. */
-class AudioTimeline {
+export class AudioTimeline {
   channels = new Map(); // key -> {cur, queue}
   placements = [];        // {buf, vlm, loop, start, end}
   /** One sound event at virtual time t — same tag loop as SoundQueue.play. */
