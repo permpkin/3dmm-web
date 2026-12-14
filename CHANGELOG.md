@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.9 — 2026-12-14
+
+Stability fixes and share-link hardening:
+
+- Fixed a crash when redoing a Move action after undoing edits —
+  the actor's event list could be left pointing past its end
+- Saving a movie on browsers that block the save-file picker
+  (some Linux setups, embedded contexts) now falls back to a
+  normal download instead of failing — you always get your file
+- Uploads are friendlier under the hood: rate-limited retries
+  tell the app how long to wait, share links cache movie bytes
+  properly so replays don't re-download, and the bot check runs
+  before your movie is read so rejected uploads cost nothing
+
+Behind the scenes: the share worker's existence-check cache moved
+to Cloudflare's free Cache API (one less metered hop per link),
+per-IP upload limiting can no longer be double-booked by
+simultaneous uploads, and several docs were resynced with the
+current app.
+
 ## 0.8.8 — 2026-12-14
 
 Share-upload verification fixes:
