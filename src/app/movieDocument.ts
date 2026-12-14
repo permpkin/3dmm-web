@@ -319,6 +319,14 @@ class MovieDocument {
     const { bytes, name, zipped } = this.bundleBytes();
     let via = 'handle';
     const ext = name.endsWith('.zip') ? '.zip' : '.3mm';
+    const download = () => { // no file-system access — download is the browser's save dialog
+      via = 'download';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes]));
+      a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this.saveFileHandle = null;
+    };
     try {
       if (!saveAs && this.saveFileHandle?.name.endsWith(ext)) { // an ext mismatch falls to the picker — filenames stay honest
         const ws = await this.saveFileHandle.createWritable();
@@ -329,17 +337,18 @@ class MovieDocument {
           types: [{ description: '3D Movie Maker movie', accept: { 'application/octet-stream': ['.3mm', '.zip'] } }] });
         const ws = await this.saveFileHandle.createWritable();
         await ws.write(bytes); await ws.close();
-      } else { // no file-system access — download is the browser's save dialog
-        via = 'download';
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([bytes]));
-        a.download = name; a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-        this.saveFileHandle = null;
-      }
+      } else download();
       toastHost.show(localizer.translate('doc.saved', { name: this.saveFileHandle?.name || name }));
       telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped });
-    } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); if (e.name !== 'NotAllowedError') telemetry.error(e, { op: 'saveMovie', name }, bytes); } } // NotAllowedError = user-agent/platform rejected the file picker — user-facing, not a bug
+    } catch (e) {
+      if (e.name === 'AbortError') return; // user cancelled the picker — silent
+      if (e.name === 'NotAllowedError') { // picker exists but the platform/gesture rejected it — download instead, don't fail the save
+        try { download(); toastHost.show(localizer.translate('doc.saved', { name })); telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped }); }
+        catch (e2) { toastHost.show(localizer.translate('doc.saveFailed', { err: e2.message })); telemetry.error(e2, { op: 'saveMovie', name }, bytes); }
+        return;
+      }
+      toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); telemetry.error(e, { op: 'saveMovie', name }, bytes);
+    }
   });
 
   /** Open a v3dmm-enhanced movie (.vmm) — the embedded expansion zips import
