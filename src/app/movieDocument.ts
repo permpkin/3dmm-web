@@ -339,7 +339,7 @@ class MovieDocument {
       }
       toastHost.show(localizer.translate('doc.saved', { name: this.saveFileHandle?.name || name }));
       telemetry.track('movie_save', { name, saveAs, bytes: bytes.length, via, zipped });
-    } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); telemetry.error(e, { op: 'saveMovie', name }, bytes); } }
+    } catch (e) { if (e.name !== 'AbortError') { toastHost.show(localizer.translate('doc.saveFailed', { err: e.message })); if (e.name !== 'NotAllowedError') telemetry.error(e, { op: 'saveMovie', name }, bytes); } } // NotAllowedError = user-agent/platform rejected the file picker — user-facing, not a bug
   });
 
   /** Open a v3dmm-enhanced movie (.vmm) — the embedded expansion zips import
