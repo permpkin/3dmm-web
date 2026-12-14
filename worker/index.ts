@@ -17,8 +17,9 @@
 //
 // Retention is 7 days by design — links are for sharing, not hosting.
 // Uploads are rate-limited per client IP (CF-Connecting-IP) through the
-// RateLimiter DO: one upload in flight, five uploads/day, and at most one
-// live file — a new upload replaces (deletes) the previous link.
+// RateLimiter DO: one upload in flight and five uploads/day. Earlier links
+// are never deleted on a new upload — uploaders behind a shared IP (school,
+// office, carrier NAT) would wipe each other's links; R2 expiry handles it.
 // CORS reflects only the app origins — no ACAO is emitted for anyone else.
 
 interface Env {
@@ -137,8 +138,7 @@ const existsCacheKey = (key: string) => `https://share-cache.3dmm.app/${key}`;
 /** POST /upload — app-origins only, validate + store the movie bytes
  *  under a fresh key. Per-IP rate limiting runs through the RateLimiter
  *  DO: reserve() gates in-flight uploads and the 5/day counter, commit()
- *  records the key — and the previous live file gets deleted so each
- *  user keeps one link max. */
+ *  counts the upload. */
 async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const len = Number(request.headers.get('content-length') || 0);
   if (!len || len > MAX_BYTES) { recordOutcome(env, 'too_large', len); return json({ error: 'too_large' }, 413, request); }
@@ -190,10 +190,9 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
     if (limiter) ctx.waitUntil(limiter.fetch('https://rl/release', { method: 'POST' }).catch(() => {})); // un-hold the in-flight slot
     throw e;
   }
-  if (limiter) ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST', body: JSON.stringify({ key }) }).catch(() => {}));
-  if (gate.replace && gate.replace !== key) ctx.waitUntil(env.MOVIES.delete(gate.replace).catch(() => {})); // one live file per uploader
+  if (limiter) ctx.waitUntil(limiter.fetch('https://rl/commit', { method: 'POST' }).catch(() => {}));
   recordOutcome(env, 'ok', body.byteLength);
-  return json({ key, replaced: !!gate.replace }, 200, request);
+  return json({ key }, 200, request);
 }
 
 /** The movie bytes — the caller applied Sec-Fetch-Mode/Origin as a cheap
@@ -272,10 +271,9 @@ export default {
 };
 
 /** RateLimiter — one DO instance per uploader IP. Its storage record
- *  {day, count, key, inFlight} serializes three rules atomically: a single
+ *  {day, count, inFlight} serializes two rules atomically: a single
  *  upload in flight (inFlight timestamps out after 2min so a crashed
- *  request can't wedge the slot), five commits per UTC day, and one live
- *  file — reserve() hands back the previous key so the worker can delete it. */
+ *  request can't wedge the slot) and five commits per UTC day. */
 export class RateLimiter {
   state: DurableObjectState;
   env: Env;
@@ -290,18 +288,17 @@ export class RateLimiter {
 
   private async handle(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    const { key } = path === '/commit' ? await request.json<any>().catch(() => ({})) : { key: null }; // inside the concurrency block — no await can interleave with another request
     const now = Date.now(), today = Math.floor(now / 86400000);
-    const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, key: null, inFlight: 0 };
-    if (rec.day !== today) { rec.day = today; rec.count = 0; } // day rollover resets only the counter — keep the live-file key so the next upload still replaces it
+    const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, inFlight: 0 };
+    delete rec.key; // retired live-file tracking — drop it from records written before
+    if (rec.day !== today) { rec.day = today; rec.count = 0; }
     let out: any = { ok: true };
     if (path === '/reserve') {
       if (now - (rec.inFlight || 0) < 120000) out = { ok: false, reason: 'busy' };
       else if (rec.count >= 5) out = { ok: false, reason: 'limit' };
-      else { rec.inFlight = now; out = { ok: true, replace: rec.key }; }
+      else { rec.inFlight = now; }
     } else if (path === '/commit') {
       rec.inFlight = 0; rec.count += 1;
-      if (key) rec.key = key;
     } else if (path === '/release') {
       rec.inFlight = 0;
     } else return new Response('nope', { status: 404 });

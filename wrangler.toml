@@ -19,9 +19,15 @@ routes = [
   { pattern = "api.3dmm.app", custom_domain = true },
 ]
 
-# colocate the worker near the resources it touches (R2, DOs)
+# Default (edge) placement, set explicitly so the next deploy turns Smart
+# Placement off. With run_worker_first covering navigations, Smart Placement
+# moves the whole worker as one unit, which can add latency to page loads.
 [placement]
-mode = "smart"
+mode = "off"
+
+# Workers Logs — invocation logs and uncaught exceptions in the dashboard
+[observability]
+enabled = true
 
 [assets]
 directory = "./dist"

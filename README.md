@@ -271,8 +271,8 @@ serves the SPA on `3dmm.app` and `watch.3dmm.app` and backs cloud sharing:
 
 - `POST api.3dmm.app/upload` stores the movie in R2 under a `MMYY-<id>`
   key, verified by Turnstile when `TURNSTILE_SECRET` is set, rate-limited
-  per IP (5/day, one upload in flight, one live file per IP — `RateLimiter`
-  DO), and `watch.3dmm.app/<key>` serves the app against it (existence
+  per IP (5/day, one upload in flight — `RateLimiter` DO; earlier links
+  are kept), and `watch.3dmm.app/<key>` serves the app against it (existence
   checks memoized ~60s via the Cache API).
 - Objects expire after 7 days via the bucket's R2 lifecycle rule
   `expire-movies-7d` (configured in Cloudflare, not the repo).

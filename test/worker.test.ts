@@ -1,4 +1,4 @@
-// Share-worker request flow — rate-limit ownership, rollover replacement,
+// Share-worker request flow — rate-limit ownership, earlier links kept,
 // missing-IP handling, and host routing.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import worker, { RateLimiter, rateLimitKey } from '../worker/index.ts';
@@ -78,7 +78,7 @@ describe('rate-limit keys', () => {
 });
 
 describe('share worker uploads', () => {
-  it('replaces the prior live key across a UTC day rollover', async () => {
+  it('keeps the earlier link when the same IP uploads again', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
     const h = makeHarness();
@@ -92,7 +92,7 @@ describe('share worker uploads', () => {
     await h.flush();
     expect(second.status).toBe(200);
     expect(((await second.json()) as any).key).not.toBe(firstKey);
-    expect(h.deleted).toContain(firstKey);
+    expect(h.deleted).toEqual([]);
   });
 
   it('origin-checks an upload with no client IP instead of treating it as local', async () => {
