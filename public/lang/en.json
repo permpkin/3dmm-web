@@ -188,6 +188,7 @@
     "exportFailed": "export failed — {err}",
     "exportEmpty": "nothing to export — the movie has no scenes",
     "botCheck": "the anti-bot check failed — try again",
+    "verifying": "checking you're human…",
     "botCheckFailed": "the anti-bot check couldn't run — check your connection",
     "tooLarge": "this movie is too large to share — the upload limit is 5mb",
     "dailyLimit": "upload limit reached, try again tomorrow",

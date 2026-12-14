@@ -124,6 +124,28 @@ class ProgressBar extends Element {
   }
 }
 
+/** Indeterminate spinner + label — spins on rAF only while `active`. */
+class Spinner extends Element {
+  constructor(label, x, y, w) { super(x, y, w, 18); this.label = label; this.active = false; this.pickable = false; this._raf = 0; }
+  /** Start/stop the repaint loop. */
+  set spinning(on) {
+    this.active = on;
+    cancelAnimationFrame(this._raf); this._raf = 0;
+    const tick = () => { this.dirty(); if (this.active) this._raf = requestAnimationFrame(tick); };
+    if (on) tick();
+  }
+  /** Paint a rotating arc left of the label. */
+  draw(ctx) {
+    ctx.font = `9px ${FONT}`;
+    const tw = Math.min(ctx.measureText(this.label).width, this.w - 24);
+    const cx = (this.w - tw) / 2 - 8, cy = this.h / 2, a = (performance.now() / 160) % (Math.PI * 2);
+    ctx.strokeStyle = '#7db4ff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 5, a, a + Math.PI * 1.5); ctx.stroke();
+    ctx.fillStyle = '#b8b8c0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(this.label, cx + 10, cy + 1, this.w - 24);
+  }
+}
+
 /** Thin vertical divider between the easel's two columns. */
 class Divider extends Element {
   constructor(x, y, h) { super(x, y, 1, h); this.pickable = false; }
@@ -166,6 +188,7 @@ export class ShareEasel extends EaselView {
     this._key = movieDocument.shareRev === movieDocument.revision ? movieDocument.shareKey : null;
     const gw = 206; // column width — the easel is two columns (share | export) split by a divider
     this._uploading = false;
+    this._verifying = false; // Turnstile pending — spinner stands in for the bar/status until a token lands
     this._startPos = false; this._incOpts = true; this._more = false; // graphics flags ride the link by default
 
     // the upload payload — precomputed so the size line is honest; also
@@ -187,6 +210,7 @@ export class ShareEasel extends EaselView {
     this._uploadBtn = new TextButton(localizer.translate('share.upload'), 0, 0, 190, 22, () => this._doShare());
     this._uploadBtn.enabled = !!this._bundle && !this._noFrames;
     this._bar = new ProgressBar(0, 0, gw, 12);
+    this._spinner = new Spinner(localizer.translate('share.verifying'), 0, 0, gw);
     // copy buttons sit side by side — the embed variant bakes ?mode=embed
     const btnRow = new Element(0, 0, gw, 22); btnRow.pickable = false;
     const bw = Math.floor((gw - 26) / 2);
@@ -199,14 +223,15 @@ export class ShareEasel extends EaselView {
     const row = (el, pad, when = null) => ({ el, pad, when });
     this._rows = [
       row(this._uploadBtn, 8, () => !this._linked && !this._uploading),
-      row(this._bar, 4, () => this._uploading),
+      row(this._spinner, 4, () => this._verifying),
+      row(this._bar, 4, () => this._uploading && !this._verifying),
       row(new TextElement(localizer.translate('share.size', { mb }), 0, 0, gw, 13, { size: 9, align: 'center', bold: false, color: '#8f8f96' }), 4, () => !this._linked && mb !== '0.0'),
       row(this._field, 6, () => this._linked),
       row(new TextLink(localizer.translate('share.more'), 0, 0, gw, 16, () => { this._more = !this._more; this._relayout(); }), 0, () => this._linked),
       row(new CheckRow(localizer.translate('share.startAt', { scene: this._scene + 1, frame: this._frame }), 0, 0, gw, false, (v) => { this._startPos = v; this._rebuild(); }), 0, () => this._linked && this._more),
       row(new CheckRow(localizer.translate('share.incOpts'), 0, 0, gw, true, (v) => { this._incOpts = v; this._rebuild(); }), 6, () => this._linked && this._more),
       row(btnRow, 4, () => this._linked),
-      row(this._status, 4, () => !!this._status.text),
+      row(this._status, 4, () => !this._verifying && !!this._status.text),
       row(new WrapText(localizer.translate('share.expiry'), 0, 0, gw, { size: 9, color: '#d8a06a', align: 'center' }), 4),
     ];
 
@@ -360,8 +385,10 @@ export class ShareEasel extends EaselView {
     if (this._uploading || !this._bundle || this._noFrames) return;
     const { bytes, name, zipped } = this._bundle;
     if (bytes.length > MAX_MB * 1024 * 1024) { this._setStatus(localizer.translate('share.tooLarge')); return; }
-    this._uploading = true; this._bar.value = 0; this._relayout();
+    this._uploading = true; this._bar.value = 0; this._setStatus('');
+    const verifying = (on) => { this._verifying = on; this._spinner.spinning = on; this._relayout(); };
     const begin = (token) => {
+    if (TURNSTILE_SITE_KEY && !token) { this._uploading = false; this._setStatus(localizer.translate('share.botCheck')); return; } // never POST unverified
     const done = (err) => {
       this._uploading = false;
       if (err) { this._setStatus(err); this._relayout(); return; }
@@ -398,8 +425,12 @@ export class ShareEasel extends EaselView {
     xhr.onerror = () => { done(localizer.translate('share.failed', { err: 'network' })); telemetry.track('movie_share_failed', { err: 'network' }); };
     xhr.send(bytes);
     };
-    if (TURNSTILE_SITE_KEY) { // invisible bot check before the bytes go up — failure keeps the upload button live
-      turnstileToken('share').then(begin, (e) => { this._uploading = false; this._setStatus(localizer.translate('share.botCheckFailed', { err: e.message || e })); this._relayout(); });
+    if (TURNSTILE_SITE_KEY) { // bot check before the bytes go up — spinner until it settles; failure keeps the upload button live
+      verifying(true);
+      turnstileToken('share').then(
+        (token) => { verifying(false); begin(token); },
+        (e) => { verifying(false); this._uploading = false; this._setStatus(localizer.translate('share.botCheckFailed', { err: e.message || e })); },
+      );
     } else begin(null);
   };
 }
