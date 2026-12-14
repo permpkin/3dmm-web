@@ -24,7 +24,6 @@
 interface Env {
   ASSETS: Fetcher;
   MOVIES: R2Bucket;
-  SHARE_CACHE: DurableObjectNamespace;
   RATE_LIMIT: DurableObjectNamespace;
   UPLOAD_METRICS?: AnalyticsEngineDataset;
   TURNSTILE_SECRET?: string;
@@ -58,7 +57,6 @@ const recordOutcome = (env: Env, outcome: string, bytes: number) => {
 };
 
 const MAX_BYTES = 5 * 1024 * 1024; // movies + bundled addons stay small — 5MB cap keeps abuse bounded
-const KEY_RE = /^(\d{4})-([a-z0-9]{4,16})$/; // MMYY-random
 const SHARE_PATH_RE = /^\/(\d{4}-[a-z0-9]{4,16})\/?$/;
 
 /** Only the app's own origins (+ localhost dev) get ACAO so browsers can
@@ -68,13 +66,14 @@ const APP_ORIGINS = ['https://3dmm.app', 'https://watch.3dmm.app'];
 const appOrigin = (o: string | null) =>
   !!o && (APP_ORIGINS.includes(o) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o));
 
-const corsFor = (request?: Request) => {
+const corsFor = (request?: Request, preflight = false) => {
   const o = request?.headers.get('origin');
   return {
     ...(appOrigin(o) ? {
       'access-control-allow-origin': o!,
       'access-control-allow-methods': 'GET, POST, OPTIONS',
       'access-control-allow-headers': 'content-type, x-movie-name, cf-turnstile-response',
+      ...(preflight ? { 'access-control-max-age': '86400' } : {}),
     } : {}),
     'vary': 'origin',
   };
@@ -131,15 +130,9 @@ export const rateLimitKey = (ip: string) => {
   return parts ? `${parts[0].toString(16)}:${parts[1].toString(16)}:${parts[2].toString(16)}:${parts[3].toString(16)}::/64` : ip;
 };
 
-/** Share-cache DO name — 16 deterministic shards, not one global chokepoint. */
-export const shareCacheShard = (key: string) => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return `shard-${(h >>> 0) % 16}`;
-};
+/** Synthetic cache key for the share-link existence memo — Cache API URLs
+ *  never hit the network, they're just the lookup key. */
+const existsCacheKey = (key: string) => `https://share-cache.3dmm.app/${key}`;
 
 /** POST /upload — app-origins only, validate + store the movie bytes
  *  under a fresh key. Per-IP rate limiting runs through the RateLimiter
@@ -149,28 +142,42 @@ export const shareCacheShard = (key: string) => {
 async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const len = Number(request.headers.get('content-length') || 0);
   if (!len || len > MAX_BYTES) { recordOutcome(env, 'too_large', len); return json({ error: 'too_large' }, 413, request); }
-  const body = await request.arrayBuffer();
-  if (body.byteLength < 64 || body.byteLength > MAX_BYTES) { recordOutcome(env, 'too_large', body.byteLength); return json({ error: 'too_large' }, 413, request); }
-  const b = new Uint8Array(body, 0, Math.min(4, body.byteLength));
-  const chunky = String.fromCharCode(...b) === 'CHN2' || String.fromCharCode(...b) === '2NHC';
-  const zip = b[0] === 0x50 && b[1] === 0x4b; // PK — a .zip movie bundle
-  if (!chunky && !zip) { recordOutcome(env, 'bad_file', body.byteLength); return json({ error: 'bad_file' }, 415, request); }
 
+  // verify the bot token BEFORE buffering the body — a failed check never
+  // gets to stream 5MB through the worker
   const clientIp = request.headers.get('cf-connecting-ip') || '';
   if (!(await verifyTurnstile(env, request.headers.get('cf-turnstile-response'), clientIp))) {
-    recordOutcome(env, 'bot', body.byteLength);
+    recordOutcome(env, 'bot', len);
     return json({ error: 'bot_check' }, 403, request);
   }
+
+  const body = await request.arrayBuffer();
+  if (body.byteLength < 64 || body.byteLength > MAX_BYTES) { recordOutcome(env, 'too_large', body.byteLength); return json({ error: 'too_large' }, 413, request); }
+  const magic = String.fromCharCode(...new Uint8Array(body, 0, Math.min(4, body.byteLength)));
+  const chunky = magic === 'CHN2' || magic === '2NHC';
+  const zip = magic[0] === 'P' && magic[1] === 'K'; // PK — a .zip movie bundle
+  if (!chunky && !zip) { recordOutcome(env, 'bad_file', body.byteLength); return json({ error: 'bad_file' }, 415, request); }
 
   // gate the upload through the uploader's own DO instance — DEV_LOCAL
   // dev skips the limits entirely
   const ip = request.headers.get('cf-connecting-ip') || 'unknown'; // missing-IP clients share one bucket — non-local, still bounded
   const limiter = isLocal(env) ? null : env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(rateLimitKey(ip)));
   const gate = limiter ? await (await limiter.fetch('https://rl/reserve', { method: 'POST' })).json<any>() : { ok: true };
-  if (!gate.ok) { recordOutcome(env, gate.reason || 'limit', body.byteLength); return json({ error: gate.reason }, 429, request); }
+  if (!gate.ok) {
+    recordOutcome(env, gate.reason || 'limit', body.byteLength);
+    // 'busy' means a slot is held (2min window); 'limit' resets at UTC midnight
+    const retryAfter = gate.reason === 'busy' ? 120
+      : Math.max(60, Math.ceil((Math.floor(Date.now() / 86400000) + 1) * 86400 - Date.now() / 1000));
+    const res = json({ error: gate.reason }, 429, request);
+    res.headers.set('retry-after', String(retryAfter));
+    return res;
+  }
 
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)))
-    .map((v) => '0123456789abcdefghijklmnopqrstuvwxyz'[v % 36]).join('');
+  // rejection sampling — 256 % 36 = 4, so a bare %36 would over-pick '0'-'3'
+  const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    .filter((v) => v < 252).slice(0, 8)
+    .map((v) => ALPHABET[v % 36]).join('');
   const key = `${mmyy()}-${id}`;
   const name = (request.headers.get('x-movie-name') || '').slice(0, 200);
   try {
@@ -193,22 +200,31 @@ async function uploadMovie(request: Request, env: Env, ctx: ExecutionContext): P
  *  filter. The unguessable share key itself is the access capability. */
 async function serveMovie(key: string, env: Env, request: Request): Promise<Response> {
   const obj = await env.MOVIES.get(key);
-  if (!obj) return new Response('gone', { status: 404, headers: corsFor(request) });
+  if (!obj) return new Response('gone', { status: 404, headers: { ...corsFor(request), 'cache-control': 'no-store' } });
+  // movie bytes are immutable for the link's lifetime — cache hard so the
+  // same viewer doesn't re-fetch a multi-MB body on every play
   return new Response(obj.body, {
-    headers: { ...corsFor(request), 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' },
+    headers: { ...corsFor(request), 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=86400, immutable', 'x-content-type-options': 'nosniff' },
   });
 }
 
-/** Existence check through the shared DO — caches R2 HEAD results ~60s so
- *  a hot link doesn't hammer the bucket. Falls back to a direct HEAD if the
- *  DO is unavailable (e.g. free-tier daily limits exhausted) — it's only a
- *  cache, never a reason to 500 a share link. */
-async function movieExists(key: string, env: Env): Promise<boolean> {
+/** Existence check through the Cache API — memoizes R2 HEAD results ~60s so
+ *  a hot link doesn't hammer the bucket (no billed DO hop). Falls back to a
+ *  direct HEAD if the cache read/write fails — it's only a cache, never a
+ *  reason to 500 a share link. */
+async function movieExists(key: string, env: Env, ctx: ExecutionContext): Promise<boolean> {
   try {
-    const stub = env.SHARE_CACHE.get(env.SHARE_CACHE.idFromName(shareCacheShard(key)));
-    const res = await stub.fetch(`https://share-cache/${key}`);
-    const { exists } = await res.json<any>();
-    return !!exists;
+    // workers-types' CacheStorage lacks .default — the runtime always has it
+    const cache = (caches as unknown as { default: Cache }).default;
+    const cacheKey = existsCacheKey(key);
+    const hit = await cache.match(cacheKey);
+    if (hit && hit.ok) {
+      const { exists, t } = await hit.json<any>();
+      if (typeof t === 'number' && Date.now() - t < 60000) return !!exists;
+    }
+    const exists = !!(await env.MOVIES.head(key));
+    ctx.waitUntil(cache.put(cacheKey, json({ exists, t: Date.now() })).catch(() => {}));
+    return exists;
   } catch {
     return !!(await env.MOVIES.head(key));
   }
@@ -221,7 +237,7 @@ const gone = () => new Response(
    <h2>this link has expired</h2>
    <p>shared movies live for 7 days, then they're deleted automatically.<br>
    <a style="color:#7db4ff" href="https://3dmm.app">open 3dmm web</a></p>`,
-  { status: 404, headers: { 'content-type': 'text/html', 'vary': 'origin' } });
+  { status: 404, headers: { 'content-type': 'text/html', 'vary': 'origin', 'cache-control': 'no-store' } });
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -229,7 +245,7 @@ export default {
     const path = url.pathname;
     const onApiHost = url.hostname === 'api.3dmm.app';
     const apiHost = onApiHost || isLocal(env); // the API lives on its own subdomain — dev (miniflare normalizes every host to 3dmm.app) is exempt via DEV_LOCAL
-    if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request) });
+    if (request.method === 'OPTIONS') return new Response(null, { headers: corsFor(request, true) });
     if (request.method === 'POST' && path === '/upload' && apiHost) {
       // the API answers only to the app's own origins — browsers send
       // Origin on every POST fetch; explicit DEV_LOCAL dev is exempt
@@ -248,32 +264,12 @@ export default {
       // a cheap filter against casual embedding — the link grants access.
       const appFetch = request.headers.get('sec-fetch-mode') === 'cors' && (!origin || appOrigin(origin));
       if (appFetch) return serveMovie(key, env, request);
-      if (!(await movieExists(key, env))) return gone();
+      if (!(await movieExists(key, env, ctx))) return gone();
       return env.ASSETS.fetch(request); // the SPA detects the /MMYY-id path and fetches it for the movie
     }
     return env.ASSETS.fetch(request);
   },
 };
-
-/** ShareCache — sharded DOs memoizing movie existence so share-link hits
- *  don't re-HEAD the bucket on every request. Entries live ~60s. */
-export class ShareCache {
-  state: DurableObjectState;
-  env: Env;
-  cache = new Map<string, { exists: boolean; t: number }>();
-  constructor(state: DurableObjectState, env: Env) { this.state = state; this.env = env; }
-
-  async fetch(request: Request): Promise<Response> {
-    const key = new URL(request.url).pathname.slice(1);
-    const hit = this.cache.get(key);
-    if (hit && Date.now() - hit.t < 60000) return json(hit);
-    const head = await this.env.MOVIES.head(key);
-    const rec = { exists: !!head, t: Date.now() };
-    this.cache.set(key, rec);
-    if (this.cache.size > 10000) this.cache.clear(); // bound memory — re-checks are cheap
-    return json(rec);
-  }
-}
 
 /** RateLimiter — one DO instance per uploader IP. Its storage record
  *  {day, count, key, inFlight} serializes three rules atomically: a single
@@ -286,8 +282,15 @@ export class RateLimiter {
   constructor(state: DurableObjectState, env: Env) { this.state = state; this.env = env; }
 
   async fetch(request: Request): Promise<Response> {
+    // serialize the whole read-modify-write — concurrent /reserve calls could
+    // otherwise interleave their storage.get/put and both take the in-flight
+    // slot (or lose a counted commit)
+    return this.state.blockConcurrencyWhile(() => this.handle(request));
+  }
+
+  private async handle(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    const { key } = path === '/commit' ? await request.json<any>().catch(() => ({})) : { key: null }; // parse before touching storage — non-storage awaits can interleave with other requests
+    const { key } = path === '/commit' ? await request.json<any>().catch(() => ({})) : { key: null }; // inside the concurrency block — no await can interleave with another request
     const now = Date.now(), today = Math.floor(now / 86400000);
     const rec: any = (await this.state.storage.get('rec')) || { day: today, count: 0, key: null, inFlight: 0 };
     if (rec.day !== today) { rec.day = today; rec.count = 0; } // day rollover resets only the counter — keep the live-file key so the next upload still replaces it

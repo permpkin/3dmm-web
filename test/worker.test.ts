@@ -1,7 +1,7 @@
 // Share-worker request flow — rate-limit ownership, rollover replacement,
 // missing-IP handling, and host routing.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import worker, { RateLimiter, rateLimitKey, shareCacheShard } from '../worker/index.ts';
+import worker, { RateLimiter, rateLimitKey } from '../worker/index.ts';
 
 const movieBody = () => {
   const b = new Uint8Array(100);
@@ -27,17 +27,18 @@ const makeHarness = () => {
       get: async (k) => storage.get(k),
       put: async (k, v) => { storage.set(k, v); },
     },
+    blockConcurrencyWhile: (fn) => fn(),
   } as any, {} as any);
   const deleted: string[] = [];
   const objects = new Map<string, Uint8Array>();
   const names: string[] = [];
-  const shareNames: string[] = [];
+  const heads: string[] = [];
   const env: any = {
     ASSETS: { fetch: async () => new Response('<!doctype html>spa', { headers: { 'content-type': 'text/html' } }) },
     MOVIES: {
       put: async (key, body) => { objects.set(key, new Uint8Array(body)); },
       delete: async (key) => { deleted.push(key); objects.delete(key); },
-      head: async (key) => objects.has(key) ? { key } : null,
+      head: async (key) => { heads.push(key); return objects.has(key) ? { key } : null; },
       get: async () => null,
       list: async () => ({ objects: [], truncated: false }),
     },
@@ -46,20 +47,11 @@ const makeHarness = () => {
       get: () => ({ fetch: (input, init) => limiter.fetch(new Request(input, init)) }),
     },
     UPLOAD_METRICS: { writes: [], writeDataPoint(dp) { (this as any).writes.push(dp); } },
-    SHARE_CACHE: {
-      idFromName: (name) => { shareNames.push(name); return name; },
-      get: () => ({
-        fetch: async (input) => {
-          const key = new URL(String(input)).pathname.slice(1);
-          return new Response(JSON.stringify({ exists: objects.has(key) }), { headers: { 'content-type': 'application/json' } });
-        },
-      }),
-    },
   };
   const pending: Promise<any>[] = [];
   const ctx: any = { waitUntil: (p) => pending.push(Promise.resolve(p)) };
   const flush = async () => { await Promise.all(pending.splice(0)); };
-  return { env, ctx, flush, deleted, objects, names, shareNames, writes: env.UPLOAD_METRICS.writes, storage };
+  return { env, ctx, flush, deleted, objects, names, heads, writes: env.UPLOAD_METRICS.writes, storage };
 };
 
 afterEach(() => { vi.useRealTimers(); });
@@ -156,11 +148,11 @@ describe('share worker routing', () => {
     }), h.env, h.ctx);
     expect(res.status).toBe(404);
     expect(await res.text()).toContain('this link has expired');
-    expect(h.shareNames).toEqual([shareCacheShard(`${prefix}-abcd`)]);
-    expect(h.shareNames[0]).not.toBe('global');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(h.heads).toEqual([`${prefix}-abcd`]); // existence checked against R2 (Cache API absent in test env → head fallback)
   });
 
-  it('serves an existing share navigation through a sharded cache lookup', async () => {
+  it('serves an existing share navigation after the existence check', async () => {
     const h = makeHarness();
     const now = new Date();
     const prefix = `${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCFullYear() % 100).padStart(2, '0')}`;
@@ -171,8 +163,7 @@ describe('share worker routing', () => {
     }), h.env, h.ctx);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('spa');
-    expect(h.shareNames).toEqual([shareCacheShard(key)]);
-    expect(h.shareNames[0]).toMatch(/^shard-(?:[0-9]|1[0-5])$/);
+    expect(h.heads).toEqual([key]);
   });
 });
 
