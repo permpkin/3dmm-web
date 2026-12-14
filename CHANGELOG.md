@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.8 — 2026-12-14
+
+Share-upload verification fixes:
+
+- The bot check (Turnstile) now renders correctly — it was
+  configured with an option only valid for a different widget
+  type, so a challenge could never appear when Cloudflare asked
+  for one
+- Sharing waits for the check to finish (spinner while verifying)
+  and can't send an upload without it
+- Cleaning up the widget no longer logs a "Cannot find Widget"
+  warning
+
+Behind the scenes: deploys now clear the retired cron trigger, and
+test runs retry flaky upstream downloads instead of failing.
+
 ## 0.8.7 — 2026-12-12
 
 Fixes and backend housekeeping:
