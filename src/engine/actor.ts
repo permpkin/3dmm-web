@@ -405,6 +405,7 @@ export class Actor {
    *  surviving event landed at. */
   _mergeAev(iaevFirst, iaevNew) {
     const evNew = this.events[iaevNew];
+    if (!evNew) return iaevNew; // cursor out of range — nothing to merge against
     for (let i = iaevFirst; i < iaevNew; i++) {
       const ev = this.events[i];
       if (ev.aet === AET.Rem && evNew.aet === AET.Add && evNew.nfrm !== ev.nfrm) { // re-add on a new
@@ -442,7 +443,7 @@ export class Actor {
    *  execute it immediately — the single entry point for every actor edit.
    *  Returns the index the (possibly merged) event landed at. */
   addDoAev(aet, data) {
-    const iaev = this.iaevCur;
+    const iaev = Math.max(0, Math.min(this.iaevCur, this.events.length)); // a stale cursor past the tail would splice at the end but read back undefined
     this.events.splice(iaev, 0, { aet, nfrm: this.nfrmCur, rtel: { ...this.rtel }, data });
     this._onInsertAev(iaev);
     const iaevNew = this._mergeAev(this.iaevFrmMin, iaev);
